@@ -117,30 +117,40 @@
 
 /* ---------- player ---------- */
 
+/* The video with everything around it. In fullscreen (.is-full) the video fills
+   the screen and the same parts lie over it. */
 .rec-player {
-  position: fixed; inset: 0; z-index: 900; overflow: hidden;
-  background: #000; color: var(--text-primary); animation: rec-fade .2s ease both;
+  position: fixed; inset: 0; z-index: 900; overflow: hidden; display: grid;
+  grid-template: "head head" 60px "review side" auto "stage side" minmax(0, 1fr) "bottom side" auto / minmax(0, 1fr) auto;
+  background: var(--bg-primary); color: var(--text-primary); animation: rec-fade .2s ease both;
 }
 @keyframes rec-fade { from { opacity: 0; } to { opacity: 1; } }
-/* The controls, over the picture. They fade while only watching (.is-idle). */
-.rec-chrome { position: absolute; inset: 0; display: flex; flex-direction: column; pointer-events: none; transition: opacity .25s ease; }
-.rec-chrome > * { pointer-events: auto; }
-.rec-player.is-idle { cursor: none; }
-.rec-player.is-idle .rec-chrome { opacity: 0; transition-duration: .6s; }
-.rec-player.is-idle .rec-chrome > *, .rec-player.is-idle .rec-side { pointer-events: none; }
-.rec-middle { flex: 1; min-height: 0; display: flex; justify-content: flex-end; align-items: flex-start; padding: 12px 24px; }
-.rec-chrome > .rec-middle { pointer-events: none; }
-.rec-middle > .rec-side { pointer-events: auto; }
-.rec-bottom {
-  flex: none; display: flex; flex-direction: column; gap: 10px; padding: 28px 24px 18px;
+.rec-chrome, .rec-middle { display: contents; }
+.rec-bottom { grid-area: bottom; min-width: 0; display: flex; flex-direction: column; gap: 14px; margin: 14px 20px 20px 24px; }
+
+.is-full.rec-player { display: block; background: #000; }
+.is-full .rec-chrome { position: absolute; inset: 0; display: flex; flex-direction: column; pointer-events: none; transition: opacity .25s ease; }
+.is-full .rec-chrome > * { pointer-events: auto; }
+.is-full .rec-middle { flex: 1; min-height: 0; display: flex; justify-content: flex-end; align-items: flex-start; padding: 12px 24px; }
+.is-full .rec-chrome > .rec-middle { pointer-events: none; }
+.is-full .rec-side { pointer-events: auto; }
+.is-full .rec-bottom {
+  flex: none; gap: 10px; margin: 0; padding: 28px 24px 18px;
   background: linear-gradient(0deg, rgba(5,8,11,.94) 0%, rgba(5,8,11,.86) 72%, rgba(5,8,11,0) 100%);
 }
+/* Only watching: the controls fade. */
+.rec-player.is-idle { cursor: none; }
+.is-idle .rec-chrome { opacity: 0; transition-duration: .6s; }
+.is-idle .rec-chrome > *, .is-idle .rec-side { pointer-events: none; }
 /* Clears the macOS traffic lights: the window uses an overlay title bar. */
 .rec-player-head {
-  height: 60px; flex: none; display: flex; align-items: center; justify-content: space-between;
-  padding: 0 24px 0 88px; background: linear-gradient(180deg, rgba(5,8,11,.9) 0%, rgba(5,8,11,.72) 60%, rgba(5,8,11,0) 100%); -webkit-app-region: drag;
+  grid-area: head; height: 60px; flex: none; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 24px 0 88px; border-bottom: 1px solid var(--rec-line); -webkit-app-region: drag;
 }
-.is-full .rec-player-head { padding-left: 24px; }
+.is-full .rec-player-head {
+  padding-left: 24px; border-bottom: 0;
+  background: linear-gradient(180deg, rgba(5,8,11,.9) 0%, rgba(5,8,11,.72) 60%, rgba(5,8,11,0) 100%);
+}
 .rec-player-head button { -webkit-app-region: no-drag; }
 .rec-player-title { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .rec-sep { width: 1px; height: 18px; background: var(--border); }
@@ -151,8 +161,9 @@
 .rec-inline-confirm { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-primary); }
 
 /* Short review: what is playing now, above the video. */
-.rec-review {
-  flex: none; display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0 24px; padding: 8px 12px 8px 16px;
+.rec-review { grid-area: review; flex: none; display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 20px 20px 0 24px; }
+.is-full .rec-review {
+  margin: 0 24px; padding: 8px 12px 8px 16px;
   border-radius: 12px; background: rgba(10,14,19,.86); border: 1px solid var(--rec-line);
 }
 .rec-review-count { flex: none; margin-right: 6px; font-size: 15px; font-weight: 700; color: var(--accent-gold-text); font-variant-numeric: tabular-nums; }
@@ -165,18 +176,25 @@
 .rec-review-band { position: absolute; top: 0; bottom: 0; background: rgba(200, 155, 60, .22); pointer-events: none; }
 .rec-btn.rec-review-btn { height: 36px; font-size: 13px; }
 
-.rec-stage { position: absolute; inset: 0; }
+.rec-stage {
+  grid-area: stage; position: relative; min-height: 0; margin: 20px 20px 0 24px; border-radius: 12px; overflow: hidden;
+  background: #05080b; box-shadow: 0 16px 40px rgba(0,0,0,.45);
+}
+.has-review .rec-stage { margin-top: 14px; }
+.is-full .rec-stage { position: absolute; inset: 0; margin: 0; border-radius: 0; box-shadow: none; background: #000; }
 .rec-video { width: 100%; height: 100%; object-fit: contain; display: block; cursor: pointer; }
 .rec-stage-play { width: 72px; height: 72px; }
 .rec-stage-play:hover { background: rgba(200,155,60,.97); transform: translate(-50%, -50%) scale(1.05); }
+.rec-stage-rate { position: absolute; right: 14px; bottom: 12px; }
+.rec-stage-full { position: absolute; right: 12px; top: 12px; background: rgba(10,14,19,.82); }
 .rec-toast {
-  position: absolute; left: 24px; top: 72px; display: flex; align-items: center; gap: 10px; transition: top .4s ease;
+  position: absolute; left: 16px; top: 16px; display: flex; align-items: center; gap: 10px; transition: top .4s ease;
   padding: 8px 12px 8px 10px; border-radius: 10px; background: rgba(10,14,19,.82);
   border: 1px solid rgba(232,228,222,.1); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   animation: rec-toast-in .25s ease both;
 }
-.is-idle .rec-toast { top: 40px; }
-.is-idle.is-full .rec-toast { top: 24px; }
+.is-full .rec-toast { left: 24px; top: 72px; }
+.is-idle .rec-toast { top: 24px; }
 @keyframes rec-toast-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 .rec-toast-title { font-size: 13px; font-weight: 700; }
 .rec-toast-detail { font-size: 12px; color: #9aa4b2; }
@@ -185,8 +203,9 @@
 .rec-timeline { flex: none; display: flex; flex-direction: column; gap: 6px; }
 .rec-track {
   position: relative; height: 92px; border-radius: 10px; overflow: hidden; cursor: pointer;
-  background: rgba(13,20,28,.8); border: 1px solid var(--rec-line);
+  background: #0d141c; border: 1px solid var(--rec-line);
 }
+.is-full .rec-track { background: rgba(13,20,28,.8); }
 .rec-track-lane { position: absolute; left: 0; right: 0; top: 0; height: 26px; border-bottom: 1px solid #141d27; }
 .rec-gold { position: absolute; left: 0; right: 0; bottom: 4px; width: 100%; height: 60px; pointer-events: none; }
 .rec-gold-zero { stroke: #223040; stroke-width: 1; vector-effect: non-scaling-stroke; }
@@ -250,9 +269,10 @@
 .rec-clip-error { color: var(--negative); max-width: 360px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .rec-side {
-  width: 300px; max-height: 100%; flex: none; display: flex; flex-direction: column; overflow: hidden;
-  background: rgba(13,20,28,.88); border: 1px solid var(--rec-line); border-radius: 12px;
+  grid-area: side; width: 316px; min-height: 0; margin: 20px 24px 20px 0; flex: none; display: flex; flex-direction: column; overflow: hidden;
+  background: #0f161e; border: 1px solid var(--rec-line); border-radius: 12px;
 }
+.is-full .rec-side { width: 300px; max-height: 100%; margin: 0; background: rgba(13,20,28,.88); }
 .rec-side-head { padding: 16px 16px 10px; display: flex; align-items: baseline; justify-content: space-between; }
 .rec-side-head h3 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; }
 .rec-side-head span { font-size: 12px; color: var(--rec-text-3); }

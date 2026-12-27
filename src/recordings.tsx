@@ -284,37 +284,60 @@ export interface Review {
   onFullGame: (at: number) => void;
 }
 
-// Whether the player put the window in fullscreen (not the user, with the green
-// button), and how many players are open: a review opens a new one for each
-// recording and must stay in fullscreen in between.
+// The player's own fullscreen, kept here because a review opens a new player for
+// each recording and must stay in fullscreen in between. `windowWasFull`: the
+// app was already in fullscreen (green button), so leaving keeps it there.
 let wentFull = false;
+let windowWasFull = false;
+let sawFull = false;
 let openPlayers = 0;
 
-/** The window's fullscreen. Left again once the last player is gone. */
+function enterFull() {
+  const win = getCurrentWindow();
+  wentFull = true;
+  sawFull = false;
+  return win.isFullscreen().then(f => {
+    windowWasFull = !!f;
+    sawFull = !!f;
+    if (!f) return win.setFullscreen(true);
+  });
+}
+
+function leaveFull() {
+  if (!wentFull) return;
+  wentFull = false;
+  if (!windowWasFull) getCurrentWindow().setFullscreen(false).catch(() => {});
+}
+
+/** Fullscreen of the player. Left again once the last player is gone. */
 function useFullscreen(): [boolean, (on: boolean) => void] {
-  const [full, setFull] = useState(false);
+  const [full, setFull] = useState(wentFull);
   const set = (on: boolean) => {
-    wentFull = on;
-    getCurrentWindow().setFullscreen(on).then(() => setFull(on)).catch(() => {});
+    setFull(on);
+    if (on) enterFull().catch(() => { wentFull = false; setFull(false); });
+    else leaveFull();
   };
   useEffect(() => {
     openPlayers++;
-    const win = getCurrentWindow();
-    const sync = () => { win.isFullscreen().then(f => setFull(!!f)).catch(() => {}); };
-    sync();
-    const unlisten = win.onResized(sync);
+    // Left with the green button or a system shortcut. Only counts once the
+    // window has been in fullscreen: it also resizes on the way in.
+    const unlisten = getCurrentWindow().onResized(() => {
+      getCurrentWindow().isFullscreen().then(f => {
+        if (!wentFull) return;
+        if (f) sawFull = true;
+        else if (sawFull) { wentFull = false; setFull(false); }
+      }).catch(() => {});
+    });
     return () => {
       openPlayers--;
       unlisten.then(fn => fn()).catch(() => {});
-      setTimeout(() => {
-        if (openPlayers === 0 && wentFull) { wentFull = false; win.setFullscreen(false).catch(() => {}); }
-      }, 200);
+      setTimeout(() => { if (openPlayers === 0) leaveFull(); }, 200);
     };
   }, []);
   return [full, set];
 }
 
-/** How long the controls stay without a mouse move or key press. Paused they
+/** Fullscreen: how long the controls stay without a mouse move or key press. Paused they
  *  stay longer, but go too: they cover the minimap. */
 const FADE_PLAYING = 2500;
 const FADE_PAUSED = 6000;
@@ -353,12 +376,12 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review }: {
   const showList = (on: boolean) => { setList(on); try { localStorage.setItem("fogchamp.player.list", on ? "on" : "off"); } catch { /* only not remembered */ } };
   const [clipOpen, setClipOpen] = useState(false);
 
-  // The controls lie over the picture and fade while only watching.
+  // In fullscreen the controls lie over the picture and fade while only watching.
   const [idle, setIdle] = useState(false);
   const fade = useRef(0);
   const overControls = useRef(false);
   // Something is waiting for an answer, or there is no picture to uncover.
-  const hold = confirmDel || videoFailed || !ready || reviewDone;
+  const hold = !full || confirmDel || videoFailed || !ready || reviewDone;
   const wake = () => {
     setIdle(false);
     clearTimeout(fade.current);
@@ -419,7 +442,7 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review }: {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       const k = e.key.toLowerCase();
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (k === "h") { if (idle) wake(); else setIdle(true); return; }
+      if (k === "h" && full) { if (idle) wake(); else setIdle(true); return; }
       if (k === "f") { setFull(!full); return; }
       if (k === "escape") { if (full) setFull(false); else onClose(); return; }
       wake();
@@ -474,7 +497,7 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review }: {
   };
 
   return (
-    <div className={`rec-player ${idle ? "is-idle" : ""} ${full ? "is-full" : ""}`} role="dialog" aria-label="Recording player"
+    <div className={`rec-player ${full ? "is-full" : ""} ${full && idle ? "is-idle" : ""} ${review ? "has-review" : ""}`} role="dialog" aria-label="Recording player"
       onMouseMove={(e) => { if (e.movementX || e.movementY) wake(); }} onMouseDown={wake} onWheel={wake} onFocusCapture={wake}>
       <div className="rec-stage">
         <video ref={video} className="rec-video" src={videoUrl(rec)} preload="auto" playsInline
@@ -515,9 +538,13 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review }: {
         ) : !playing && !idle && (
           <button className="rec-stage-play" onClick={toggle} aria-label="Play"><Icon name="play" size={26} /></button>
         )}
+        {!full && <>
+          <span className="rec-badge rec-stage-rate">{rate}×</span>
+          <button className="rec-btn rec-icon rec-stage-full" aria-label="Fullscreen" onClick={() => setFull(true)}><Icon name="full" size={17} /></button>
+        </>}
       </div>
 
-      {/* Over the picture. Only the parts themselves take the mouse. */}
+      {/* Around the picture, or over it in fullscreen, where only the parts themselves take the mouse. */}
       <div className="rec-chrome" onMouseOver={(e) => { overControls.current = e.target !== e.currentTarget; }} onMouseLeave={() => { overControls.current = false; }}>
         <header className="rec-player-head">
           <div className="rec-player-title">
@@ -555,7 +582,7 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review }: {
           </div>
         )}
         <div className="rec-middle">
-          {list && <aside className="rec-side">
+          {(list || !full) && <aside className="rec-side">
             <div className="rec-side-head">
               <h3>{review ? review.title : "Key moments"}</h3>
               <span>{review ? fmtClock(reviewSecs(review.items)) : `${moments.length} of ${allMoments.filter(m => bucketOf(m)).length}`}</span>
@@ -594,7 +621,7 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review }: {
               <span><kbd>Space</kbd> play</span>
               <span><kbd>I</kbd> <kbd>O</kbd> clip</span>
               <span><kbd>F</kbd> fullscreen</span>
-              <span><kbd>H</kbd> hide controls</span>
+              {full && <span><kbd>H</kbd> hide controls</span>}
             </div>
           </aside>}
         </div>
@@ -659,13 +686,15 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review }: {
                   <button key={v} className={`rec-btn ${rate === v ? "is-on" : ""}`} aria-pressed={rate === v} onClick={() => setRate(v)}>{v}×</button>
                 ))}
               </div>
-              <button className={`rec-btn rec-step ${clipOpen || clip ? "is-on" : ""}`} aria-pressed={clipOpen || !!clip}
-                onClick={() => { if (clipOpen || clip) { setClipOpen(false); setClip(null); } else setClipOpen(true); }}><Icon name="clip" size={14} />Clip</button>
-              <button className={`rec-btn rec-icon ${list ? "is-on" : ""}`} aria-pressed={list} aria-label={review ? "Review list" : "Key moments"} onClick={() => showList(!list)}><Icon name="list" size={17} /></button>
-              <button className="rec-btn rec-icon" aria-label={full ? "Leave fullscreen" : "Fullscreen"} onClick={() => setFull(!full)}><Icon name={full ? "unfull" : "full"} size={17} /></button>
+              {full && <>
+                <button className={`rec-btn rec-step ${clipOpen || clip ? "is-on" : ""}`} aria-pressed={clipOpen || !!clip}
+                  onClick={() => { if (clipOpen || clip) { setClipOpen(false); setClip(null); } else setClipOpen(true); }}><Icon name="clip" size={14} />Clip</button>
+                <button className={`rec-btn rec-icon ${list ? "is-on" : ""}`} aria-pressed={list} aria-label={review ? "Review list" : "Key moments"} onClick={() => showList(!list)}><Icon name="list" size={17} /></button>
+                <button className="rec-btn rec-icon" aria-label="Leave fullscreen" onClick={() => setFull(false)}><Icon name="unfull" size={17} /></button>
+              </>}
             </div>
           </div>
-          {(clipOpen || clip) && <ClipBar rec={rec} now={now} len={len} moment={selected} champ={champ?.name} range={clip} setRange={setClip} />}
+          {(!full || clipOpen || clip) && <ClipBar rec={rec} now={now} len={len} moment={selected} champ={champ?.name} range={clip} setRange={setClip} />}
         </div>
       </div>
     </div>
