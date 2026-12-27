@@ -463,7 +463,7 @@
 
 /* Player Profile Overlay */
 .profile-overlay {
-  position: fixed; inset: 0; z-index: 100;
+  position: fixed; inset: 0; z-index: 920; /* over the recording player, which has the post-game screen in it */
   background: rgba(5, 8, 11, 0.72); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
   display: flex; align-items: center; justify-content: center;
   animation: fadeIn 0.15s ease;

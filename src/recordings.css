@@ -120,15 +120,29 @@
 /* The video with everything around it. In fullscreen (.is-full) the video fills
    the screen and the same parts lie over it. */
 .rec-player {
-  position: fixed; inset: 0; z-index: 900; overflow: hidden; display: grid;
-  grid-template: "head head" 60px "review side" auto "stage side" minmax(0, 1fr) "bottom side" auto / minmax(0, 1fr) auto;
+  position: fixed; inset: 0; z-index: 900; overflow: hidden;
   background: var(--bg-primary); color: var(--text-primary); animation: rec-fade .2s ease both;
 }
+.rec-view {
+  position: relative; height: 100%; display: grid;
+  grid-template: "head head" 60px "review side" auto "stage side" minmax(0, 1fr) "bottom side" auto / minmax(0, 1fr) auto;
+}
+/* The game's post-game screen under the player; its bar shows below the video. */
+.rec-player.has-below:not(.is-full) { overflow-y: auto; }
+.has-below:not(.is-full) .rec-view { height: calc(100% - 44px); }
+.has-below:not(.is-full) .rec-bottom, .has-below:not(.is-full) .rec-side { margin-bottom: 14px; }
+.rec-below-bar {
+  position: sticky; top: 0; z-index: 10; height: 44px; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 24px 0 88px; background: var(--bg-primary); border-top: 1px solid var(--rec-line); border-bottom: 1px solid var(--rec-line);
+}
+.rec-below .postgame-layout { max-width: 1264px; margin: 0 auto; padding: 20px 24px 32px; overflow: visible; animation: none; }
+.rec-below-note { padding: 32px 24px; text-align: center; font-size: 13px; color: var(--text-secondary); }
 @keyframes rec-fade { from { opacity: 0; } to { opacity: 1; } }
 .rec-chrome, .rec-middle { display: contents; }
 .rec-bottom { grid-area: bottom; min-width: 0; display: flex; flex-direction: column; gap: 14px; margin: 14px 20px 20px 24px; }
 
-.is-full.rec-player { display: block; background: #000; }
+.is-full.rec-player { background: #000; }
+.is-full .rec-view { display: block; }
 .is-full .rec-chrome { position: absolute; inset: 0; display: flex; flex-direction: column; pointer-events: none; transition: opacity .25s ease; }
 .is-full .rec-chrome > * { pointer-events: auto; }
 .is-full .rec-middle { flex: 1; min-height: 0; display: flex; justify-content: flex-end; align-items: flex-start; padding: 12px 24px; }

@@ -2,7 +2,7 @@
 // The backend (recorder.rs) writes `{id}.mp4` plus `{id}.json` with the key
 // moments, the gold timeline and the offset that maps game time to video
 // time (`video_t = game_t + offset_secs`).
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -344,9 +344,20 @@ const FADE_PAUSED = 6000;
 
 const savedList = () => { try { return localStorage.getItem("fogchamp.player.list") !== "off"; } catch { return true; } };
 
-export function RecordingPlayer({ rec, startAt, champions, onClose, review }: {
+export function RecordingPlayer({ rec, startAt, champions, onClose, review, below, seekRef }: {
   rec: Recording; startAt?: number; champions: ChampionMap; onClose: () => void; review?: Review;
+  /** The game's post-game screen, under the player. */
+  below?: ReactNode;
+  /** Filled with a jump to a time in the video, for `below`. */
+  seekRef?: RefObject<((t: number) => void) | null>;
 }) {
+  const page = useRef<HTMLDivElement>(null);
+  // Whether the player is scrolled past, so the bar leads back up.
+  const [isBelow, setIsBelow] = useState(false);
+  const scrollTo = (down: boolean) => page.current?.scrollTo({
+    top: down ? page.current.querySelector(".rec-view")?.clientHeight ?? 0 : 0,
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+  });
   const video = useRef<HTMLVideoElement>(null);
   const [now, setNow] = useState(startAt ?? 0);
   const [playing, setPlaying] = useState(false);
@@ -410,6 +421,7 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review }: {
   };
   const jump = (m: KeyMoment) => { setSelected(m); seek(toVideo(rec, m.time - LEAD)); video.current?.play().catch(() => {}); };
   const toggle = () => { const v = video.current; if (!v) return; if (v.paused) v.play().catch(() => {}); else v.pause(); };
+  if (seekRef) seekRef.current = (t) => { setSelected(null); seek(t); video.current?.play().catch(() => {}); scrollTo(false); };
   const playItem = () => { if (!item) return; setReviewDone(false); seek(item.from); video.current?.play().catch(() => {}); };
   const goTo = (index: number) => {
     if (!review || index < 0 || index >= review.items.length) return;
@@ -440,6 +452,7 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review }: {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (document.querySelector(".profile-overlay")) return; // a player's profile lies on top
       const k = e.key.toLowerCase();
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (k === "h" && full) { if (idle) wake(); else setIdle(true); return; }
@@ -456,8 +469,9 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review }: {
       else if (k === "i") setClip(clipFrom(now, clip, len));
       else if (k === "o") setClip(clipTo(now, clip));
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Capture: before the profile on top closes itself on the same Escape.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   });
 
   // The moment on screen: the one just jumped to while its lead-in and
@@ -497,8 +511,10 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review }: {
   };
 
   return (
-    <div className={`rec-player ${full ? "is-full" : ""} ${full && idle ? "is-idle" : ""} ${review ? "has-review" : ""}`} role="dialog" aria-label="Recording player"
+    <div className={`rec-player ${full ? "is-full" : ""} ${full && idle ? "is-idle" : ""} ${review ? "has-review" : ""} ${below ? "has-below" : ""}`} role="dialog" aria-label="Recording player" ref={page}
+      onScroll={(e) => setIsBelow(e.currentTarget.scrollTop > e.currentTarget.clientHeight / 2)}
       onMouseMove={(e) => { if (e.movementX || e.movementY) wake(); }} onMouseDown={wake} onWheel={wake} onFocusCapture={wake}>
+      <div className="rec-view">
       <div className="rec-stage">
         <video ref={video} className="rec-video" src={videoUrl(rec)} preload="auto" playsInline
           onLoadedMetadata={(e) => { setMediaLen(e.currentTarget.duration || 0); e.currentTarget.currentTime = startAt ?? 0; e.currentTarget.playbackRate = rate; e.currentTarget.play().catch(() => {}); }}
@@ -697,6 +713,16 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review }: {
           {(!full || clipOpen || clip) && <ClipBar rec={rec} now={now} len={len} moment={selected} champ={champ?.name} range={clip} setRange={setClip} />}
         </div>
       </div>
+      </div>
+      {below && !full && (
+        <section className="rec-below">
+          <div className="rec-below-bar">
+            <span className="q-label">Post-game</span>
+            <button className="rec-btn rec-btn-quiet rec-btn-sm" onClick={() => scrollTo(!isBelow)}>{isBelow ? "↑ Back to the video" : "↓ Show"}</button>
+          </div>
+          {below}
+        </section>
+      )}
     </div>
   );
 }

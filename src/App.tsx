@@ -2413,6 +2413,7 @@ function App() {
   const [watching, setWatching] = useState<{ id: string; at?: number; review?: { title: string; items: ReviewItem[]; index: number } } | null>(null);
   const [page, setPage] = useState<"home" | "games" | "progress">("home");
   const [champMap, setChampMap] = useState<ChampionMap>({});
+  const playerSeek = useRef<((t: number) => void) | null>(null);
   const watch = (rec: Recording, at?: number) => setWatching({ id: rec.id, at });
   const startReview = (title: string, items: ReviewItem[]) => {
     if (items.length > 0) setWatching({ id: items[0].recId, at: items[0].from, review: { title, items, index: 0 } });
@@ -2860,7 +2861,14 @@ function App() {
       {watchedRec && (
         <RecordingPlayer key={watching?.review ? `review-${watchedRec.id}` : `${watchedRec.id}-${watching?.at ?? 0}`}
           rec={watchedRec} startAt={watching?.at} champions={champMap} onClose={() => setWatching(null)}
-          review={watching?.review && { ...watching.review, onIndex: reviewAt, onFullGame: at => setWatching({ id: watchedRec.id, at }) }} />
+          review={watching?.review && { ...watching.review, onIndex: reviewAt, onFullGame: at => setWatching({ id: watchedRec.id, at }) }}
+          seekRef={playerSeek}
+          below={watchedRec.game_id > 0 && (
+            <RecordingPostGame key={watchedRec.game_id} rec={watchedRec} current={state.post_game} onViewPlayer={viewPlayer}
+              onWatch={(_, at) => playerSeek.current?.(at ?? 0)} compareTier={compareTier} ownTier={ownTier}
+              goalOutcome={state.goal_history.find(o => o.game_id === watchedRec.game_id)}
+              lpHistory={state.lp_history} matches={state.match_history} />
+          )} />
       )}
 
       {/* Loading overlay */}
@@ -5766,7 +5774,10 @@ function HighlightsCard({ stats, ranking, opponent }: { stats: PostGameStats; ra
 }
 
 function PostGameView({ stats: reported, showBack, onViewPlayer, recording, onWatch, onReview, recordingError, goalOutcome, compareTier, ownTier, lpHistory, matches }: {
-  stats: PostGameStats; showBack?: boolean; onViewPlayer?: (puuid: string) => void;
+  stats: PostGameStats;
+  /** Off under the recording player, which has its own way back and is the recording. */
+  showBack: boolean;
+  onViewPlayer?: (puuid: string) => void;
   recording?: Recording; onWatch?: (rec: Recording, at?: number) => void;
   onReview?: (title: string, items: ReviewItem[]) => void;
   recordingError?: string | null; goalOutcome?: GoalOutcome; compareTier: Tier;
@@ -5801,9 +5812,9 @@ function PostGameView({ stats: reported, showBack, onViewPlayer, recording, onWa
 
   return (
     <div className="postgame-layout">
-      {showBack && (
+      {(showBack || local) && (
         <div className="pg-topbar">
-          <button className="q-btn q-btn-secondary pg-back" onClick={() => invoke("back_to_lobby")}>&larr; Back</button>
+          {showBack && <button className="q-btn q-btn-secondary pg-back" onClick={() => invoke("back_to_lobby")}>&larr; Back</button>}
           {lp && <LpProgress change={lp} />}
           {local && <CopyForClaude text={reviewText} />}
         </div>
@@ -5813,7 +5824,7 @@ function PostGameView({ stats: reported, showBack, onViewPlayer, recording, onWa
       ) : (
         <div className="postgame-title-row"><h2 className="pg-outcome">Match summary</h2></div>
       )}
-      {recording && onWatch && <RecordingCard rec={recording} onWatch={onWatch} onReview={onReview} />}
+      {showBack && recording && onWatch && <RecordingCard rec={recording} onWatch={onWatch} onReview={onReview} />}
       {!recording && recordingError && <RecordingNotice error={recordingError} />}
 
       {scores && <PerformanceOverview scores={scores} />}
@@ -5885,6 +5896,41 @@ function PostGameView({ stats: reported, showBack, onViewPlayer, recording, onWa
       )}
     </div>
   );
+}
+
+/** Post-game screens opened under a recording, for the session. */
+const recordingStats = new Map<number, PostGameStats>();
+
+/** The post-game screen of a recorded game, under the recording player. `current`
+ *  is the one that is already open, if any. */
+function RecordingPostGame({ rec, current, ...view }: {
+  rec: Recording; current: PostGameStats | null;
+} & Omit<React.ComponentProps<typeof PostGameView>, "stats" | "showBack" | "recording">) {
+  const id = rec.game_id;
+  const open = current?.game_id === id ? current : null;
+  const [loaded, setLoaded] = useState(() => recordingStats.get(id) ?? null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (open || loaded) return;
+    let gone = false, timer = 0;
+    // Again every few seconds: the client may still be starting.
+    const load = () => invoke<PostGameStats | null>("get_match_scoreboard", { gameId: id })
+      .then(s => {
+        if (!s) throw new Error("no match");
+        recordingStats.set(id, s);
+        if (!gone) setLoaded(s);
+      })
+      .catch(() => { if (!gone) { setFailed(true); timer = window.setTimeout(load, 5000); } });
+    load();
+    return () => { gone = true; clearTimeout(timer); };
+  }, [id, !!open, !!loaded]);
+  const stats = open ?? loaded;
+  if (!stats) return (
+    <p className="rec-below-note" role="status">
+      {failed ? "The post-game screen comes from the League client. Start League to see it here." : "Loading the post-game screen…"}
+    </p>
+  );
+  return <PostGameView {...view} stats={stats} showBack={false} recording={rec} />;
 }
 
 /** Puts text on the clipboard. The older way is for a webview that refuses the
