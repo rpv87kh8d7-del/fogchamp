@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { reviewItems, reviewSecs, type ReviewItem } from "./habits";
 import "./recordings.css";
 
@@ -143,7 +144,7 @@ const resultLabel = (r: Recording) =>
   r.win === true ? "Victory" : r.win === false ? "Defeat" : r.interrupted ? "Interrupted" : "Practice";
 const resultClass = (r: Recording) => r.win === true ? "rec-win" : r.win === false ? "rec-loss" : "rec-neutral";
 
-function Icon({ name, size = 16 }: { name: "play" | "pause" | "keep" | "kept" | "trash" | "prev" | "next" | "folder" | "close" | "clip" | "warn"; size?: number }) {
+function Icon({ name, size = 16 }: { name: "play" | "pause" | "keep" | "kept" | "trash" | "prev" | "next" | "folder" | "close" | "clip" | "warn" | "full" | "unfull" | "list"; size?: number }) {
   const p = { width: size, height: size, viewBox: "0 0 24 24", "aria-hidden": true } as const;
   switch (name) {
     case "play": return <svg {...p}><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg>;
@@ -156,6 +157,9 @@ function Icon({ name, size = 16 }: { name: "play" | "pause" | "keep" | "kept" | 
     case "folder": return <svg {...p}><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /></svg>;
     case "clip": return <svg {...p}><path d="M6 4v16M18 4v16M6 8h12M6 16h12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>;
     case "warn": return <svg {...p}><path d="M12 4l9 16H3z M12 10v4 M12 17v.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+    case "full": return <svg {...p}><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+    case "unfull": return <svg {...p}><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+    case "list": return <svg {...p}><path d="M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>;
     case "close": return <svg {...p}><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>;
   }
 }
@@ -280,6 +284,43 @@ export interface Review {
   onFullGame: (at: number) => void;
 }
 
+// Whether the player put the window in fullscreen (not the user, with the green
+// button), and how many players are open: a review opens a new one for each
+// recording and must stay in fullscreen in between.
+let wentFull = false;
+let openPlayers = 0;
+
+/** The window's fullscreen. Left again once the last player is gone. */
+function useFullscreen(): [boolean, (on: boolean) => void] {
+  const [full, setFull] = useState(false);
+  const set = (on: boolean) => {
+    wentFull = on;
+    getCurrentWindow().setFullscreen(on).then(() => setFull(on)).catch(() => {});
+  };
+  useEffect(() => {
+    openPlayers++;
+    const win = getCurrentWindow();
+    const sync = () => { win.isFullscreen().then(f => setFull(!!f)).catch(() => {}); };
+    sync();
+    const unlisten = win.onResized(sync);
+    return () => {
+      openPlayers--;
+      unlisten.then(fn => fn()).catch(() => {});
+      setTimeout(() => {
+        if (openPlayers === 0 && wentFull) { wentFull = false; win.setFullscreen(false).catch(() => {}); }
+      }, 200);
+    };
+  }, []);
+  return [full, set];
+}
+
+/** How long the controls stay without a mouse move or key press. Paused they
+ *  stay longer, but go too: they cover the minimap. */
+const FADE_PLAYING = 2500;
+const FADE_PAUSED = 6000;
+
+const savedList = () => { try { return localStorage.getItem("fogchamp.player.list") !== "off"; } catch { return true; } };
+
 export function RecordingPlayer({ rec, startAt, champions, onClose, review }: {
   rec: Recording; startAt?: number; champions: ChampionMap; onClose: () => void; review?: Review;
 }) {
@@ -307,6 +348,26 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review }: {
   const gameNow = Math.max(0, now - offsetOf(rec));
   const item = review?.items[review.index];
   const [reviewDone, setReviewDone] = useState(false);
+  const [full, setFull] = useFullscreen();
+  const [list, setList] = useState(savedList);
+  const showList = (on: boolean) => { setList(on); try { localStorage.setItem("fogchamp.player.list", on ? "on" : "off"); } catch { /* only not remembered */ } };
+  const [clipOpen, setClipOpen] = useState(false);
+
+  // The controls lie over the picture and fade while only watching.
+  const [idle, setIdle] = useState(false);
+  const fade = useRef(0);
+  const overControls = useRef(false);
+  // Something is waiting for an answer, or there is no picture to uncover.
+  const hold = confirmDel || videoFailed || !ready || reviewDone;
+  const wake = () => {
+    setIdle(false);
+    clearTimeout(fade.current);
+    if (hold) return;
+    fade.current = window.setTimeout(() => {
+      if (playing || !overControls.current) setIdle(true);
+    }, playing ? FADE_PLAYING : FADE_PAUSED);
+  };
+  useEffect(() => { wake(); return () => clearTimeout(fade.current); }, [playing, hold]); // eslint-disable-line
 
   // Smooth playhead: timeupdate fires only ~4 times a second.
   useEffect(() => {
@@ -357,6 +418,11 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review }: {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       const k = e.key.toLowerCase();
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (k === "h") { if (idle) wake(); else setIdle(true); return; }
+      if (k === "f") { setFull(!full); return; }
+      if (k === "escape") { if (full) setFull(false); else onClose(); return; }
+      wake();
       if (k === " " || k === "k") { e.preventDefault(); toggle(); }
       else if (k === "j") seek(now - 5);
       else if (k === "l") seek(now + 5);
@@ -366,7 +432,6 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review }: {
       else if (k === "arrowleft" && prevM) { e.preventDefault(); jump(prevM); }
       else if (k === "i") setClip(clipFrom(now, clip, len));
       else if (k === "o") setClip(clipTo(now, clip));
-      else if (k === "escape") onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -409,88 +474,131 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review }: {
   };
 
   return (
-    <div className="rec-player" role="dialog" aria-label="Recording player">
-      <header className="rec-player-head">
-        <div className="rec-player-title">
-          <button className="rec-btn rec-btn-quiet" onClick={onClose}>&larr; Back</button>
-          <span className="rec-sep" />
-          <span className={`rec-result ${resultClass(rec)}`}>{resultLabel(rec)}</span>
-          <span className="rec-player-sub">
-            {[champ?.name, rec.queue, (rec.kills || rec.deaths || rec.assists) ? kda : "", fmtWhen(rec.created_at)].filter(Boolean).join(" · ")}
-          </span>
-        </div>
-        <div className="rec-player-actions">
-          <KeepButton rec={rec} />
-          {confirmDel ? (
-            <span className="rec-inline-confirm">
-              Delete {fmtSize(rec.bytes)}?
-              <button className="rec-btn rec-danger rec-btn-sm" onClick={() => { invoke("delete_recording", { id: rec.id }).finally(onClose); }}>Delete</button>
-              <button className="rec-btn rec-btn-quiet rec-btn-sm" onClick={() => setConfirmDel(false)}>Cancel</button>
-            </span>
-          ) : (
-            <button className="rec-btn rec-icon" aria-label="Delete recording" onClick={() => setConfirmDel(true)}><Icon name="trash" size={15} /></button>
-          )}
-          <button className="rec-btn rec-icon" aria-label="Close player" onClick={onClose}><Icon name="close" size={15} /></button>
-        </div>
-      </header>
-
-      <div className="rec-player-body">
-        <div className="rec-player-main">
-          {review && item && (
-            <div className="rec-review" aria-live="polite">
-              <span className="rec-review-count">{review.index + 1} of {review.items.length}</span>
-              <div className="rec-review-text">
-                <strong>{item.title}</strong>
-                {item.note && <span>{item.note}</span>}
-              </div>
-              <button className="rec-btn rec-btn-quiet" onClick={() => goTo(review.index - 1)} disabled={review.index === 0}>Previous</button>
-              <button className="rec-btn rec-btn-quiet" onClick={() => goTo(review.index + 1)} disabled={review.index + 1 === review.items.length}>Next</button>
-              <button className="rec-btn rec-btn-quiet" onClick={() => review.onFullGame(now)}>Full game</button>
-            </div>
-          )}
-          <div className="rec-stage">
-            <video ref={video} className="rec-video" src={videoUrl(rec)} preload="auto" playsInline
-              onLoadedMetadata={(e) => { setMediaLen(e.currentTarget.duration || 0); e.currentTarget.currentTime = startAt ?? 0; e.currentTarget.playbackRate = rate; e.currentTarget.play().catch(() => {}); }}
-              onLoadedData={(e) => {
-                if (ready) return;
-                setReady(true);
-                const v = e.currentTarget;
-                note(`first picture after ${((performance.now() - opened.current) / 1000).toFixed(1)} s, ${v.videoWidth}x${v.videoHeight}, ${Math.round(v.duration)} s long`);
-              }}
-              onError={(e) => { setVideoFailed(true); const er = e.currentTarget.error; note(`failed, code ${er?.code ?? "?"}: ${er?.message ?? ""}`); }}
-              onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => { setPlaying(false); if (item && now >= item.from) advance(); }}
-              onTimeUpdate={(e) => { if (!playing) setNow(e.currentTarget.currentTime); }}
-              onClick={toggle} />
-            <span className="rec-stage-shade" />
-            {active && !review && (
-              <div className="rec-toast" key={`${active.kind}-${active.time}`}>
-                <span className={`rec-mk ${markClass(active)}`} />
-                <span className="rec-toast-title">{active.title}</span>
-                {active.detail && <span className="rec-toast-detail">{active.detail}</span>}
-                <span className="rec-toast-time">{fmtClock(active.time)}</span>
-              </div>
-            )}
-            {videoFailed ? (
-              <div className="rec-stage-error" role="status">
-                <Icon name="warn" size={20} />
-                <span>This video can't be played. The file may have been moved or deleted.</span>
-              </div>
-            ) : !ready ? (
-              <div className="rec-stage-error" role="status"><span>Opening the video…</span></div>
-            ) : reviewDone && review ? (
-              <div className="rec-stage-error rec-review-done" role="status">
-                <span>{review.items.length === 1 ? "That was the only one." : `That was all ${review.items.length}.`}</span>
-                <div>
-                  <button className="rec-btn rec-watch" onClick={() => goTo(0)}>Watch again</button>
-                  <button className="rec-btn rec-btn-quiet" onClick={onClose}>Close</button>
-                </div>
-              </div>
-            ) : !playing && (
-              <button className="rec-stage-play" onClick={toggle} aria-label="Play"><Icon name="play" size={26} /></button>
-            )}
-            <span className="rec-badge rec-stage-rate">{rate}×</span>
+    <div className={`rec-player ${idle ? "is-idle" : ""} ${full ? "is-full" : ""}`} role="dialog" aria-label="Recording player"
+      onMouseMove={(e) => { if (e.movementX || e.movementY) wake(); }} onMouseDown={wake} onWheel={wake} onFocusCapture={wake}>
+      <div className="rec-stage">
+        <video ref={video} className="rec-video" src={videoUrl(rec)} preload="auto" playsInline
+          onLoadedMetadata={(e) => { setMediaLen(e.currentTarget.duration || 0); e.currentTarget.currentTime = startAt ?? 0; e.currentTarget.playbackRate = rate; e.currentTarget.play().catch(() => {}); }}
+          onLoadedData={(e) => {
+            if (ready) return;
+            setReady(true);
+            const v = e.currentTarget;
+            note(`first picture after ${((performance.now() - opened.current) / 1000).toFixed(1)} s, ${v.videoWidth}x${v.videoHeight}, ${Math.round(v.duration)} s long`);
+          }}
+          onError={(e) => { setVideoFailed(true); const er = e.currentTarget.error; note(`failed, code ${er?.code ?? "?"}: ${er?.message ?? ""}`); }}
+          onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => { setPlaying(false); if (item && now >= item.from) advance(); }}
+          onTimeUpdate={(e) => { if (!playing) setNow(e.currentTarget.currentTime); }}
+          onClick={toggle} onDoubleClick={() => setFull(!full)} />
+        {active && (!review || idle) && (
+          <div className="rec-toast" key={`${active.kind}-${active.time}`}>
+            <span className={`rec-mk ${markClass(active)}`} />
+            <span className="rec-toast-title">{active.title}</span>
+            {active.detail && <span className="rec-toast-detail">{active.detail}</span>}
+            <span className="rec-toast-time">{fmtClock(active.time)}</span>
           </div>
+        )}
+        {videoFailed ? (
+          <div className="rec-stage-error" role="status">
+            <Icon name="warn" size={20} />
+            <span>This video can't be played. The file may have been moved or deleted.</span>
+          </div>
+        ) : !ready ? (
+          <div className="rec-stage-error" role="status"><span>Opening the video…</span></div>
+        ) : reviewDone && review ? (
+          <div className="rec-stage-error rec-review-done" role="status">
+            <span>{review.items.length === 1 ? "That was the only one." : `That was all ${review.items.length}.`}</span>
+            <div>
+              <button className="rec-btn rec-watch" onClick={() => goTo(0)}>Watch again</button>
+              <button className="rec-btn rec-btn-quiet" onClick={onClose}>Close</button>
+            </div>
+          </div>
+        ) : !playing && !idle && (
+          <button className="rec-stage-play" onClick={toggle} aria-label="Play"><Icon name="play" size={26} /></button>
+        )}
+      </div>
 
+      {/* Over the picture. Only the parts themselves take the mouse. */}
+      <div className="rec-chrome" onMouseOver={(e) => { overControls.current = e.target !== e.currentTarget; }} onMouseLeave={() => { overControls.current = false; }}>
+        <header className="rec-player-head">
+          <div className="rec-player-title">
+            <button className="rec-btn rec-btn-quiet" onClick={onClose}>&larr; Back</button>
+            <span className="rec-sep" />
+            <span className={`rec-result ${resultClass(rec)}`}>{resultLabel(rec)}</span>
+            <span className="rec-player-sub">
+              {[champ?.name, rec.queue, (rec.kills || rec.deaths || rec.assists) ? kda : "", fmtWhen(rec.created_at)].filter(Boolean).join(" · ")}
+            </span>
+          </div>
+          <div className="rec-player-actions">
+            <KeepButton rec={rec} />
+            {confirmDel ? (
+              <span className="rec-inline-confirm">
+                Delete {fmtSize(rec.bytes)}?
+                <button className="rec-btn rec-danger rec-btn-sm" onClick={() => { invoke("delete_recording", { id: rec.id }).finally(onClose); }}>Delete</button>
+                <button className="rec-btn rec-btn-quiet rec-btn-sm" onClick={() => setConfirmDel(false)}>Cancel</button>
+              </span>
+            ) : (
+              <button className="rec-btn rec-icon" aria-label="Delete recording" onClick={() => setConfirmDel(true)}><Icon name="trash" size={15} /></button>
+            )}
+            <button className="rec-btn rec-icon" aria-label="Close player" onClick={onClose}><Icon name="close" size={15} /></button>
+          </div>
+        </header>
+        {review && item && (
+          <div className="rec-review" aria-live="polite">
+            <span className="rec-review-count">{review.index + 1} of {review.items.length}</span>
+            <div className="rec-review-text">
+              <strong>{item.title}</strong>
+              {item.note && <span>{item.note}</span>}
+            </div>
+            <button className="rec-btn rec-btn-quiet" onClick={() => goTo(review.index - 1)} disabled={review.index === 0}>Previous</button>
+            <button className="rec-btn rec-btn-quiet" onClick={() => goTo(review.index + 1)} disabled={review.index + 1 === review.items.length}>Next</button>
+            <button className="rec-btn rec-btn-quiet" onClick={() => review.onFullGame(now)}>Full game</button>
+          </div>
+        )}
+        <div className="rec-middle">
+          {list && <aside className="rec-side">
+            <div className="rec-side-head">
+              <h3>{review ? review.title : "Key moments"}</h3>
+              <span>{review ? fmtClock(reviewSecs(review.items)) : `${moments.length} of ${allMoments.filter(m => bucketOf(m)).length}`}</span>
+            </div>
+            <div className="rec-side-list" ref={listRef}>
+              {review?.items.map((i, n) => (
+                <button key={`${i.recId}-${i.time}`} className={`rec-row ${n === review.index ? "is-active" : ""}`} onClick={() => goTo(n)}>
+                  <span className="rec-row-time">{fmtClock(i.time)}</span>
+                  <span className="rec-row-text">
+                    <span className="rec-row-title">{i.title}</span>
+                    {review.items.some(o => o.recId !== i.recId) && <span className="rec-row-detail">{champions[String(i.championId)]?.name ?? ""}</span>}
+                  </span>
+                </button>
+              ))}
+              {!review && moments.length === 0 && (
+                <div className="rec-empty">
+                  {allMoments.length === 0
+                    ? "No key moments were captured for this game. The timeline still works for scrubbing."
+                    : "Every kind of moment is filtered out."}
+                </div>
+              )}
+              {!review && moments.map((m, i) => (
+                <button key={i} className={`rec-row ${listActive === m ? "is-active" : ""}`} onClick={() => jump(m)}>
+                  <span className="rec-row-time">{fmtClock(m.time)}</span>
+                  <span className={`rec-mk ${markClass(m)}`} />
+                  <span className="rec-row-text">
+                    <span className="rec-row-title">{m.title}</span>
+                    {m.detail && <span className="rec-row-detail">{m.detail}</span>}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div className="rec-keys">
+              <span><kbd>&larr;</kbd> <kbd>&rarr;</kbd> {review ? "previous, next" : "moments"}</span>
+              <span><kbd>J</kbd> <kbd>L</kbd> ±5s</span>
+              <span><kbd>Space</kbd> play</span>
+              <span><kbd>I</kbd> <kbd>O</kbd> clip</span>
+              <span><kbd>F</kbd> fullscreen</span>
+              <span><kbd>H</kbd> hide controls</span>
+            </div>
+          </aside>}
+        </div>
+        <div className="rec-bottom">
           <div className="rec-timeline">
             <div className="rec-track"
               onClick={(e) => seek(onTrack(e) * len)}
@@ -529,7 +637,6 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review }: {
               {[0, 0.2, 0.4, 0.6, 0.8, 1].map(f => <span key={f}>{fmtClock(f * gameLength(rec))}</span>)}
             </div>
           </div>
-
           <div className="rec-controls">
             <div className="rec-controls-group">
               <button className="rec-btn rec-icon" onClick={() => prevM && jump(prevM)} disabled={!prevM} aria-label="Previous moment"><Icon name="prev" /></button>
@@ -552,52 +659,14 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review }: {
                   <button key={v} className={`rec-btn ${rate === v ? "is-on" : ""}`} aria-pressed={rate === v} onClick={() => setRate(v)}>{v}×</button>
                 ))}
               </div>
+              <button className={`rec-btn rec-step ${clipOpen || clip ? "is-on" : ""}`} aria-pressed={clipOpen || !!clip}
+                onClick={() => { if (clipOpen || clip) { setClipOpen(false); setClip(null); } else setClipOpen(true); }}><Icon name="clip" size={14} />Clip</button>
+              <button className={`rec-btn rec-icon ${list ? "is-on" : ""}`} aria-pressed={list} aria-label={review ? "Review list" : "Key moments"} onClick={() => showList(!list)}><Icon name="list" size={17} /></button>
+              <button className="rec-btn rec-icon" aria-label={full ? "Leave fullscreen" : "Fullscreen"} onClick={() => setFull(!full)}><Icon name={full ? "unfull" : "full"} size={17} /></button>
             </div>
           </div>
-
-          <ClipBar rec={rec} now={now} len={len} moment={selected} champ={champ?.name} range={clip} setRange={setClip} />
+          {(clipOpen || clip) && <ClipBar rec={rec} now={now} len={len} moment={selected} champ={champ?.name} range={clip} setRange={setClip} />}
         </div>
-
-        <aside className="rec-side">
-          <div className="rec-side-head">
-            <h3>{review ? review.title : "Key moments"}</h3>
-            <span>{review ? fmtClock(reviewSecs(review.items)) : `${moments.length} of ${allMoments.filter(m => bucketOf(m)).length}`}</span>
-          </div>
-          <div className="rec-side-list" ref={listRef}>
-            {review?.items.map((i, n) => (
-              <button key={`${i.recId}-${i.time}`} className={`rec-row ${n === review.index ? "is-active" : ""}`} onClick={() => goTo(n)}>
-                <span className="rec-row-time">{fmtClock(i.time)}</span>
-                <span className="rec-row-text">
-                  <span className="rec-row-title">{i.title}</span>
-                  {review.items.some(o => o.recId !== i.recId) && <span className="rec-row-detail">{champions[String(i.championId)]?.name ?? ""}</span>}
-                </span>
-              </button>
-            ))}
-            {!review && moments.length === 0 && (
-              <div className="rec-empty">
-                {allMoments.length === 0
-                  ? "No key moments were captured for this game. The timeline still works for scrubbing."
-                  : "Every kind of moment is filtered out."}
-              </div>
-            )}
-            {!review && moments.map((m, i) => (
-              <button key={i} className={`rec-row ${listActive === m ? "is-active" : ""}`} onClick={() => jump(m)}>
-                <span className="rec-row-time">{fmtClock(m.time)}</span>
-                <span className={`rec-mk ${markClass(m)}`} />
-                <span className="rec-row-text">
-                  <span className="rec-row-title">{m.title}</span>
-                  {m.detail && <span className="rec-row-detail">{m.detail}</span>}
-                </span>
-              </button>
-            ))}
-          </div>
-          <div className="rec-keys">
-            <span><kbd>&larr;</kbd> <kbd>&rarr;</kbd> {review ? "previous, next" : "moments"}</span>
-            <span><kbd>J</kbd> <kbd>L</kbd> ±5s</span>
-            <span><kbd>Space</kbd> play</span>
-            <span><kbd>I</kbd> <kbd>O</kbd> clip</span>
-          </div>
-        </aside>
       </div>
     </div>
   );

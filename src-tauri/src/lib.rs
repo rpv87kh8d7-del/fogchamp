@@ -2284,8 +2284,8 @@ async fn overlay_loop(state: SharedState, app_handle: tauri::AppHandle) {
     #[allow(unused_mut)]
     let mut device_state = keyboard();
     #[cfg(target_os = "macos")]
-    let (mut asked, mut playing_now, mut full_since, mut logged) =
-        (None::<std::time::Instant>, false, None::<std::time::Instant>, false);
+    let (mut asked, mut playing_now, mut shown_since, settled) =
+        (None::<std::time::Instant>, false, None::<std::time::Instant>, Arc::new(std::sync::atomic::AtomicBool::new(false)));
     if let Some(window) = app_handle.get_webview_window("overlay") {
         let _ = window.set_ignore_cursor_events(true);
     }
@@ -2327,7 +2327,7 @@ async fn overlay_loop(state: SharedState, app_handle: tauri::AppHandle) {
         #[cfg(target_os = "macos")]
         if on != playing_now {
             playing_now = on;
-            logged = false;
+            settled.store(false, std::sync::atomic::Ordering::Relaxed);
             overlay_macos::game(&app_handle, on);
         }
         if on && (stats || cfg!(target_os = "windows")) && front_checked.is_none_or(|t| t.elapsed() >= front_every) {
@@ -2359,13 +2359,14 @@ async fn overlay_loop(state: SharedState, app_handle: tauri::AppHandle) {
         }
         shown = want;
 
-        // Once a game, when it has been up long enough to be drawn.
+        // Whether it can really be seen, checked when it has been up long
+        // enough to be drawn, until it is or nothing is left to try.
         #[cfg(target_os = "macos")]
-        if !logged {
-            full_since = want.and(full_since.or_else(|| Some(std::time::Instant::now())));
-            if full_since.is_some_and(|t| t.elapsed() >= std::time::Duration::from_millis(600)) {
-                logged = true;
-                overlay_macos::log_on_screen(&app_handle);
+        if !settled.load(std::sync::atomic::Ordering::Relaxed) {
+            shown_since = want.and(shown_since.or_else(|| Some(std::time::Instant::now())));
+            if shown_since.is_some_and(|t| t.elapsed() >= std::time::Duration::from_millis(500)) {
+                shown_since = None;
+                overlay_macos::check(&app_handle, Arc::clone(&settled));
             }
         }
     }

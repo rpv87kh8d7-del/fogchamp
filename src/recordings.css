@@ -118,15 +118,29 @@
 /* ---------- player ---------- */
 
 .rec-player {
-  position: fixed; inset: 0; z-index: 900; display: flex; flex-direction: column;
-  background: var(--bg-primary); color: var(--text-primary); animation: rec-fade .2s ease both;
+  position: fixed; inset: 0; z-index: 900; overflow: hidden;
+  background: #000; color: var(--text-primary); animation: rec-fade .2s ease both;
 }
 @keyframes rec-fade { from { opacity: 0; } to { opacity: 1; } }
+/* The controls, over the picture. They fade while only watching (.is-idle). */
+.rec-chrome { position: absolute; inset: 0; display: flex; flex-direction: column; pointer-events: none; transition: opacity .25s ease; }
+.rec-chrome > * { pointer-events: auto; }
+.rec-player.is-idle { cursor: none; }
+.rec-player.is-idle .rec-chrome { opacity: 0; transition-duration: .6s; }
+.rec-player.is-idle .rec-chrome > *, .rec-player.is-idle .rec-side { pointer-events: none; }
+.rec-middle { flex: 1; min-height: 0; display: flex; justify-content: flex-end; align-items: flex-start; padding: 12px 24px; }
+.rec-chrome > .rec-middle { pointer-events: none; }
+.rec-middle > .rec-side { pointer-events: auto; }
+.rec-bottom {
+  flex: none; display: flex; flex-direction: column; gap: 10px; padding: 28px 24px 18px;
+  background: linear-gradient(0deg, rgba(5,8,11,.94) 0%, rgba(5,8,11,.86) 72%, rgba(5,8,11,0) 100%);
+}
 /* Clears the macOS traffic lights: the window uses an overlay title bar. */
 .rec-player-head {
   height: 60px; flex: none; display: flex; align-items: center; justify-content: space-between;
-  padding: 0 24px 0 88px; border-bottom: 1px solid var(--rec-line); -webkit-app-region: drag;
+  padding: 0 24px 0 88px; background: linear-gradient(180deg, rgba(5,8,11,.9) 0%, rgba(5,8,11,.72) 60%, rgba(5,8,11,0) 100%); -webkit-app-region: drag;
 }
+.is-full .rec-player-head { padding-left: 24px; }
 .rec-player-head button { -webkit-app-region: no-drag; }
 .rec-player-title { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .rec-sep { width: 1px; height: 18px; background: var(--border); }
@@ -136,11 +150,11 @@
 .rec-player-actions .rec-keep { height: 36px; padding: 0 14px; border-radius: 8px; }
 .rec-inline-confirm { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-primary); }
 
-.rec-player-body { flex: 1; min-height: 0; display: flex; gap: 20px; padding: 20px 24px; }
-.rec-player-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
-
 /* Short review: what is playing now, above the video. */
-.rec-review { flex: none; display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.rec-review {
+  flex: none; display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0 24px; padding: 8px 12px 8px 16px;
+  border-radius: 12px; background: rgba(10,14,19,.86); border: 1px solid var(--rec-line);
+}
 .rec-review-count { flex: none; margin-right: 6px; font-size: 15px; font-weight: 700; color: var(--accent-gold-text); font-variant-numeric: tabular-nums; }
 .rec-review-text { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13px; color: var(--text-secondary); }
 .rec-review-text strong { font-size: 15px; font-weight: 700; color: var(--text-primary); }
@@ -151,21 +165,18 @@
 .rec-review-band { position: absolute; top: 0; bottom: 0; background: rgba(200, 155, 60, .22); pointer-events: none; }
 .rec-btn.rec-review-btn { height: 36px; font-size: 13px; }
 
-.rec-stage {
-  position: relative; flex: 1 1 auto; min-height: 0; border-radius: 12px; overflow: hidden;
-  background: #05080b; box-shadow: 0 16px 40px rgba(0,0,0,.45);
-}
+.rec-stage { position: absolute; inset: 0; }
 .rec-video { width: 100%; height: 100%; object-fit: contain; display: block; cursor: pointer; }
-.rec-stage-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(5,8,11,.35) 0%, rgba(5,8,11,0) 20%); }
 .rec-stage-play { width: 72px; height: 72px; }
 .rec-stage-play:hover { background: rgba(200,155,60,.97); transform: translate(-50%, -50%) scale(1.05); }
-.rec-stage-rate { position: absolute; right: 14px; bottom: 12px; }
 .rec-toast {
-  position: absolute; left: 16px; top: 16px; display: flex; align-items: center; gap: 10px;
+  position: absolute; left: 24px; top: 72px; display: flex; align-items: center; gap: 10px; transition: top .4s ease;
   padding: 8px 12px 8px 10px; border-radius: 10px; background: rgba(10,14,19,.82);
   border: 1px solid rgba(232,228,222,.1); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   animation: rec-toast-in .25s ease both;
 }
+.is-idle .rec-toast { top: 40px; }
+.is-idle.is-full .rec-toast { top: 24px; }
 @keyframes rec-toast-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 .rec-toast-title { font-size: 13px; font-weight: 700; }
 .rec-toast-detail { font-size: 12px; color: #9aa4b2; }
@@ -174,7 +185,7 @@
 .rec-timeline { flex: none; display: flex; flex-direction: column; gap: 6px; }
 .rec-track {
   position: relative; height: 92px; border-radius: 10px; overflow: hidden; cursor: pointer;
-  background: #0d141c; border: 1px solid var(--rec-line);
+  background: rgba(13,20,28,.8); border: 1px solid var(--rec-line);
 }
 .rec-track-lane { position: absolute; left: 0; right: 0; top: 0; height: 26px; border-bottom: 1px solid #141d27; }
 .rec-gold { position: absolute; left: 0; right: 0; bottom: 4px; width: 100%; height: 60px; pointer-events: none; }
@@ -197,16 +208,18 @@
   position: absolute; bottom: 6px; left: 6px; font-size: 10px; font-weight: 600; color: var(--text-primary);
   background: rgba(10,14,19,.85); padding: 1px 5px; border-radius: 4px; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.rec-axis { display: flex; justify-content: space-between; font-size: 10px; color: var(--text-muted); font-variant-numeric: tabular-nums; padding: 0 2px; }
+.rec-axis { display: flex; justify-content: space-between; font-size: 10px; color: var(--text-secondary); font-variant-numeric: tabular-nums; padding: 0 2px; }
 
 .rec-controls { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .rec-controls-group { display: flex; align-items: center; gap: 6px; }
 .rec-step { height: 36px; padding: 0 10px; border-radius: 8px; border-color: var(--border); font-size: 12px; }
+.rec-step.is-on, .rec-controls .rec-icon.is-on { background: var(--rec-line); border-color: var(--rec-line-strong); color: var(--text-primary); }
+.rec-step { gap: 6px; }
 .rec-step:hover { background: #1a2431; color: var(--text-primary); }
 .rec-playbtn { width: 46px; height: 46px; border-radius: 50%; background: var(--accent-gold); color: #0a0e13; }
 .rec-playbtn:hover { background: #dcae4e; }
 .rec-clock { margin-left: 10px; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.rec-clock span { color: var(--text-muted); font-weight: 500; }
+.rec-clock span { color: var(--text-secondary); font-weight: 500; }
 .rec-filter { height: 32px; padding: 0 11px; border-radius: 999px; border-color: var(--border); color: var(--rec-text-3); font-size: 12px; gap: 7px; }
 .rec-filter .rec-mk { opacity: .35; }
 .rec-filter.is-on { background: var(--rec-line); border-color: var(--rec-line-strong); color: var(--text-primary); }
@@ -237,8 +250,8 @@
 .rec-clip-error { color: var(--negative); max-width: 360px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .rec-side {
-  width: 316px; flex: none; display: flex; flex-direction: column; overflow: hidden;
-  background: #0f161e; border: 1px solid var(--rec-line); border-radius: 12px;
+  width: 300px; max-height: 100%; flex: none; display: flex; flex-direction: column; overflow: hidden;
+  background: rgba(13,20,28,.88); border: 1px solid var(--rec-line); border-radius: 12px;
 }
 .rec-side-head { padding: 16px 16px 10px; display: flex; align-items: baseline; justify-content: space-between; }
 .rec-side-head h3 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; }
@@ -354,7 +367,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .rec-card, .rec-player, .rec-toast, .rec-live-dot { animation: none; }
-  .rec-tile, .rec-btn { transition: none; }
+  .rec-tile, .rec-btn, .rec-chrome { transition: none; }
 }
 
 /* Shown on the stage when the video file can't be loaded. */

@@ -8,7 +8,7 @@
 
 ## Changes in this fork
 
-Current version: **0.29.2**. The largest changes come first; see [Version history](#version-history) for what came when.
+Current version: **0.29.3**. The largest changes come first; see [Version history](#version-history) for what came when.
 
 ### New features
 
@@ -51,6 +51,7 @@ Current version: **0.29.2**. The largest changes come first; see [Version histor
 
 | Version | Changes |
 |---|---|
+| **0.29.3** | The recording player fills the window and has fullscreen (`F` or double-click); the controls lie over the picture and fade while you watch (`H` hides them at once). macOS: if fullscreen League still covers the TAB overlay, the app tries two more ways to get in front, and logs which one works |
 | **0.29.2** | macOS: the TAB overlay should also show over fullscreen League, and Home says when the permission for it is missing, with a button to fix it. Kills and deaths grouped under the gold chart, one entry per death under mistakes, best stretch and deaths per 10 minutes in Copy for Claude |
 | **0.29.1** | LP graph on the home screen, with a band for each division |
 | **0.29.0** | New name and logo: FogChamp. Settings, notes and recordings are moved over at the first start; item sets are named `Ahri (FogChamp) · …`, rune pages `Fog: Ahri` |
