@@ -8,7 +8,7 @@
 
 ## Changes in this fork
 
-Current version: **0.29.6**. The largest changes come first; see [Version history](#version-history) for what came when.
+Current version: **0.29.7**. The largest changes come first; see [Version history](#version-history) for what came when.
 
 ### New features
 
@@ -51,6 +51,7 @@ Current version: **0.29.6**. The largest changes come first; see [Version histor
 
 | Version | Changes |
 |---|---|
+| **0.29.7** | The small stats box and the TAB overlay are no longer cut off when enlarged. macOS: the overlay is over fullscreen League from the start, without the thin frame around it |
 | **0.29.6** | macOS: the settings show every access the app needs from macOS, with a button for each; versions built with `scripts/build-mac.sh` keep the permissions you gave the one before. The small stats box has its own size, larger on a Mac |
 | **0.29.5** | The game's post-game screen is under the recording: scroll down while you watch. A click on a mistake or death there jumps to it in the video |
 | **0.29.4** | The recording player is back to its earlier layout. Filling the screen with the video, with controls over it that fade, is now only in fullscreen (`F`, double-click or the button) |

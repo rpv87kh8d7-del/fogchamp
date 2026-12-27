@@ -56,8 +56,9 @@
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
 :root.is-overlay, :root.is-overlay body { background: transparent; }
-/* The scaled overlay must not make the window scroll while it is resized. */
-:root.is-overlay, :root.is-overlay body { overflow: hidden; }
+/* The scaled overlay must not make the window scroll while it is resized. Only
+   the root: the body is as high as the overlay before scaling and cut it off. */
+:root.is-overlay { overflow: hidden; }
 
 /* Hide native scrollbar */
 ::-webkit-scrollbar { width: 6px; }
