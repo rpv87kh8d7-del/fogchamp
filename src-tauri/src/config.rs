@@ -43,6 +43,9 @@ pub struct UserConfig {
     pub mini_stats: Vec<String>,
     #[serde(default = "default_mini_position")]
     pub mini_position: String,
+    /// Its size. None until the player picks one: `UserConfig::mini_scale`.
+    #[serde(default)]
+    pub mini_scale: Option<f64>,
     #[serde(default = "default_overlay_position")]
     pub overlay_position: String,
     /// The player has been told so once.
@@ -156,6 +159,20 @@ fn default_flash_key() -> String { "auto".to_string() }
 fn default_volume() -> u8 { 100 }
 fn default_compare_rank() -> String { "own".to_string() }
 fn default_mini_stats() -> Vec<String> { vec!["cs_min".into(), "gold_min".into()] }
+/// The sizes of the small box, in steps of a quarter.
+pub fn clamp_mini_scale(v: f64) -> f64 {
+    if v.is_finite() { ((v * 4.0).round() / 4.0).clamp(0.75, 2.5) } else { 1.0 }
+}
+
+impl UserConfig {
+    /// The small box followed the overlay's size before it had its own. On a
+    /// Mac that was far too small to read during a game.
+    pub fn mini_scale(&self) -> f64 {
+        let mac = if cfg!(target_os = "macos") { 1.75 } else { 1.0 };
+        clamp_mini_scale(self.mini_scale.unwrap_or(self.overlay_scale * mac))
+    }
+}
+
 fn default_mini_position() -> String { "same".to_string() }
 fn default_overlay_position() -> String { "top-left".to_string() }
 fn default_overlay_scale() -> f64 { 1.0 }

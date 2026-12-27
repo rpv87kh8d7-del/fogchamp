@@ -4,5 +4,7 @@
   <dict>
     <key>NSRequiresAquaSystemAppearance</key>
     <false/>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>FogChamp saves the clips you cut from recordings in Downloads.</string>
   </dict>
 </plist>

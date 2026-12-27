@@ -817,8 +817,8 @@ function ClipBar({ rec, now, len, moment, champ, range, setRange }: {
 
 // ---------- library ----------
 
-export function RecordingsLibrary({ recordings, recordingOn, permission, status, champions, iconUrl, onWatch }: {
-  recordings: Recording[]; recordingOn: boolean; permission: boolean; status: RecordingStatus;
+export function RecordingsLibrary({ recordings, recordingOn, permission, onPermission, status, champions, iconUrl, onWatch }: {
+  recordings: Recording[]; recordingOn: boolean; permission: boolean; onPermission: () => void; status: RecordingStatus;
   champions: ChampionMap; iconUrl: (key: string) => string;
   onWatch: (rec: Recording, at?: number) => void;
 }) {
@@ -852,9 +852,9 @@ export function RecordingsLibrary({ recordings, recordingOn, permission, status,
         <div className="rec-alert" role="status">
           <div>
             <div className="rec-alert-title">Screen Recording permission needed</div>
-            <div className="rec-alert-text">Allow FogChamp in System Settings → Privacy &amp; Security → Screen Recording, then restart FogChamp.</div>
+            <div className="rec-alert-text">macOS is blocking it, so your games are not recorded.</div>
           </div>
-          <button className="rec-btn rec-btn-quiet" onClick={() => invoke("open_screen_recording_settings").catch(() => {})}>Open System Settings</button>
+          <button className="rec-btn rec-btn-quiet" onClick={onPermission}>Fix it</button>
         </div>
       ) : recordingOn && status.error ? (
         <RecordingNotice error={status.error} />

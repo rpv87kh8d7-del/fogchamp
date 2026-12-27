@@ -361,11 +361,13 @@ interface AppState {
   live_stats: boolean;
   mini_stats: MiniStat[];
   mini_position: string;
+  mini_scale: number;
   overlay_position: string;
   /** macOS: the permission for reading TAB is missing. */
   overlay_blocked: boolean;
   recording_supported: boolean;
   recording_permission: boolean;
+  recording_asked: boolean;
   recording: RecordingStatus;
   region: string;
   flash_key: string;
@@ -2198,6 +2200,7 @@ const MINI_STATS: { key: MiniStat; label: string }[] = [
 const MINI_POSITIONS = [{ value: "same", label: "With the overlay" }, ...OVERLAY_POSITIONS.filter(p => p.value !== "off")];
 
 const OVERLAY_SCALES = [80, 90, 100, 110, 120, 130].map(v => ({ value: String(v), label: `${v}%` }));
+const MINI_SCALES = [75, 100, 125, 150, 175, 200, 225, 250].map(v => ({ value: String(v), label: `${v}%` }));
 const CUE_VOLUMES = [20, 40, 60, 80, 100].map(v => ({ value: String(v), label: `${v}%` }));
 const VIDEO_ENCODERS = [
   { value: "auto", label: "Automatic" }, { value: "gpu", label: "Graphics card" }, { value: "cpu", label: "Processor" },
@@ -2216,11 +2219,86 @@ const BUILD_LABEL = [
 ].filter(Boolean).join(" · ");
 const BUILD_LABEL_TITLE = "Build number = the GitHub Actions run that built it; the code is commit " + (__BUILD_INFO__.sha || "(local)");
 
+const IS_MAC = navigator.userAgent.includes("Mac");
+
+/** What macOS blocks of the things that are turned on. */
+function macBlocked(s: AppState): string[] {
+  if (!IS_MAC) return [];
+  return [
+    s.overlay_blocked && s.overlay_position !== "off" ? "the TAB overlay" : "",
+    s.recording_supported && s.record_games && !s.recording_permission ? "game recording" : "",
+  ].filter(Boolean);
+}
+
+/** Whether Downloads was found open with this version. Looking makes macOS ask,
+ *  so it is only looked up when the player presses the button. */
+const DOWNLOADS_KEY = "fogchamp.downloads";
+const savedDownloads = () => { try { return localStorage.getItem(DOWNLOADS_KEY) === __BUILD_INFO__.version; } catch { return false; } };
+
+/** Every access the app needs from macOS, each with its state and a button. */
+function MacAccess({ state, onError }: { state: AppState; onError: (e: string) => void }) {
+  const blocked = macBlocked(state).length;
+  const [open, setOpen] = useState(blocked > 0);
+  const [keysAsked, setKeysAsked] = useState(false);
+  const [notified, setNotified] = useState(false);
+  const [downloads, setDownloads] = useState<"ok" | "blocked" | "unknown">(() => savedDownloads() ? "ok" : "unknown");
+  const run = (cmd: string, args?: Record<string, unknown>) => { invoke(cmd, args).catch(e => onError(String(e))); };
+  const checkDownloads = () => {
+    invoke<boolean>("check_downloads").then(ok => {
+      setDownloads(ok ? "ok" : "blocked");
+      try { if (ok) localStorage.setItem(DOWNLOADS_KEY, __BUILD_INFO__.version); else localStorage.removeItem(DOWNLOADS_KEY); } catch { /* only not remembered */ }
+    }).catch(e => onError(String(e)));
+  };
+  // Back from System Settings: look again. macOS asks only once.
+  useEffect(() => {
+    if (downloads !== "blocked") return;
+    window.addEventListener("focus", checkDownloads);
+    return () => window.removeEventListener("focus", checkDownloads);
+  }, [downloads]); // eslint-disable-line
+  const restart = !state.recording_permission && state.recording_asked;
+  const row = (name: string, why: string, ok: boolean, buttons: React.ReactNode) => (
+    <div className="mac-access-row">
+      <span className="q-toggle-text">
+        <span className="q-toggle-label">{name}</span>
+        <span className="q-toggle-hint">{why}</span>
+      </span>
+      {ok ? <span className="mac-access-ok"><CheckIcon /> Allowed</span> : <span className="settings-inline">{buttons}</span>}
+    </div>
+  );
+  const button = (label: string, onClick: () => void, primary = false) => (
+    <button type="button" className={`q-btn ${primary ? "q-btn-primary" : "q-btn-secondary"} settings-test`} onClick={onClick}>{label}</button>
+  );
+  return (
+    <div className="settings-group">
+      <button type="button" className="mac-access-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="q-label">macOS access</span>
+        <span className={blocked ? "is-blocked" : ""}>{blocked ? `${blocked} blocked` : "Nothing blocked"} {open ? "▴" : "▾"}</span>
+      </button>
+      {open && <>
+        {row("Accessibility", keysAsked && state.overlay_blocked ? "Turn on FogChamp in the list that opened" : "To see that you hold TAB, for the overlay", !state.overlay_blocked,
+          button(keysAsked ? "Open again" : "Allow", () => { setKeysAsked(true); run("allow_overlay_keys"); }, true))}
+        {state.recording_supported && row("Screen Recording", restart ? "Turn on FogChamp in the list, then restart it" : "To record your games", state.recording_permission,
+          restart ? <>{button("Open list", () => run("allow_screen_recording"))}{button("Restart", () => run("restart_app"), true)}</>
+            : button("Allow", () => run("allow_screen_recording"), true))}
+        {state.recording_supported && row("Downloads folder", downloads === "blocked" ? "Turn on Downloads under FogChamp" : "To save the clips you cut", downloads === "ok",
+          downloads === "blocked" ? button("Open list", () => run("open_access_settings", { page: "downloads" }), true) : button("Allow", checkDownloads))}
+        {row("Notifications", notified ? "Nothing came? Turn on Script Editor in the list" : "For match found. macOS does not say if they are on", false, <>
+          {notified && button("Open list", () => run("open_access_settings", { page: "notifications" }))}
+          {button("Test", () => { setNotified(true); run("test_notification"); })}
+        </>)}
+      </>}
+    </div>
+  );
+}
+
 /** Settings live behind the gear instead of a toolbar row on every screen. */
-function SettingsMenu({ state }: { state: AppState }) {
-  const [open, setOpen] = useState(false);
+function SettingsMenu({ state, open, setOpen, onError }: {
+  state: AppState; open: boolean; setOpen: (open: boolean) => void; onError: (e: string) => void;
+}) {
   const ref = useDismiss(open, () => setOpen(false));
   const set = (cmd: string, args: Record<string, unknown>) => invoke(cmd, args).catch(() => {});
+  const setBox = (change: { stats?: MiniStat[]; position?: string; scale?: number }) =>
+    set("set_mini_box", { stats: state.mini_stats, position: state.mini_position, scale: state.mini_scale, ...change });
   return (
     <div className="settings-anchor" ref={ref}>
       <button type="button" className={`q-btn q-btn-secondary q-btn-icon ${open ? "is-on" : ""}`}
@@ -2229,6 +2307,7 @@ function SettingsMenu({ state }: { state: AppState }) {
       </button>
       {open && (
         <div className="settings-panel" role="dialog" aria-label="Settings">
+          {IS_MAC && <MacAccess state={state} onError={onError} />}
           <div className="settings-group">
             <h4 className="q-label">Queue and champion select</h4>
             <Toggle label="Match found notification" hint="While FogChamp is in the background"
@@ -2268,9 +2347,6 @@ function SettingsMenu({ state }: { state: AppState }) {
               <Select label="Overlay position" value={state.overlay_position} options={OVERLAY_POSITIONS}
                 onChange={(position) => set("set_overlay_position", { position })} />
             </div>
-            {state.overlay_blocked && state.overlay_position !== "off" && (
-              <p className="settings-note">macOS does not let FogChamp see TAB. Press Allow TAB on Home.</p>
-            )}
             <Toggle label="Small stats box" hint="Your own numbers, without holding TAB"
               checked={state.live_stats} onChange={() => set("set_live_stats", { enabled: !state.live_stats })} />
             {state.live_stats && (
@@ -2282,7 +2358,7 @@ function SettingsMenu({ state }: { state: AppState }) {
                       <button key={m.key} type="button" className={`mini-pick ${on ? "is-on" : ""}`} aria-pressed={on}
                         onClick={() => {
                           const stats = on ? state.mini_stats.filter(k => k !== m.key) : [...state.mini_stats, m.key];
-                          if (stats.length > 0) set("set_mini_box", { stats, position: state.mini_position });
+                          if (stats.length > 0) setBox({ stats });
                         }}>{m.label}</button>
                     );
                   })}
@@ -2290,7 +2366,12 @@ function SettingsMenu({ state }: { state: AppState }) {
                 <div className="settings-row">
                   <span className="settings-row-label">Position</span>
                   <Select label="Small box position" value={state.mini_position} options={MINI_POSITIONS}
-                    onChange={(position) => set("set_mini_box", { stats: state.mini_stats, position })} />
+                    onChange={(position) => setBox({ position })} />
+                </div>
+                <div className="settings-row">
+                  <span className="settings-row-label">Size</span>
+                  <Select label="Small box size" value={String(Math.round(state.mini_scale * 100))} options={MINI_SCALES}
+                    onChange={(v) => setBox({ scale: Number(v) / 100 })} />
                 </div>
               </div>
             )}
@@ -2401,13 +2482,15 @@ function App() {
     draft: null, ranked: null, lp_history: [], ban_suggestions: [], prediction: null,
     match_history: [], live_game: null, post_game: null,
     game_mode: "classic", aram_bench: [], advice: null, ban_phase_active: false,
-    auto_apply: true, tts_enabled: false, cue_volume: 100, video_encoder: "auto", gpu_encoder_failed: false, record_games: false, match_found_notify: true, close_to_tray: true, live_stats: true, mini_stats: ["cs_min", "gold_min"], mini_position: "same", overlay_position: "top-left", overlay_blocked: false, recording_supported: false, recording_permission: false, recording: { active: false, error: null }, region: "euw", flash_key: "auto", compare_rank: "own", flash_key_detected: null,
+    auto_apply: true, tts_enabled: false, cue_volume: 100, video_encoder: "auto", gpu_encoder_failed: false, record_games: false, match_found_notify: true, close_to_tray: true, live_stats: true, mini_stats: ["cs_min", "gold_min"], mini_position: "same", mini_scale: 1, overlay_position: "top-left", overlay_blocked: false, recording_supported: false, recording_permission: false, recording_asked: false, recording: { active: false, error: null }, region: "euw", flash_key: "auto", compare_rank: "own", flash_key_detected: null,
     game_goal: null, goal_history: [], mistake_history: [], team_items: null, overlay_scale: 1, overlay_opacity: 0.9,
   });
   const [runesLoaded, setRunesLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [playerProfile, setPlayerProfile] = useState<{ name: string; rank: string; matches: MatchHistoryEntry[] } | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const blocked = macBlocked(state);
   const errorTimeout = useRef<number | null>(null);
   const recordings = useRecordings();
   const [watching, setWatching] = useState<{ id: string; at?: number; review?: { title: string; items: ReviewItem[]; index: number } } | null>(null);
@@ -2550,7 +2633,7 @@ function App() {
           {inLobby && page === "home" && lpWeek !== null && lpWeek !== 0 && (
             <span className="home-week">{lpWeek > 0 ? "up" : "down"} {Math.abs(lpWeek)} LP this week</span>
           )}
-          {(isConnected || offline) && <SettingsMenu state={state} />}
+          {(isConnected || offline || IS_MAC) && <SettingsMenu state={state} open={settingsOpen} setOpen={setSettingsOpen} onError={showError} />}
         </div>
       </header>
 
@@ -2609,7 +2692,12 @@ function App() {
                   <StartLeague onError={showError} />
                 </div>
               )}
-              {page === "home" && state.overlay_blocked && state.overlay_position !== "off" && <OverlayBlocked onError={showError} />}
+              {page === "home" && blocked.length > 0 && (
+                <div className="offline-bar" role="status">
+                  <span>macOS is blocking {blocked.join(" and ")}.</span>
+                  <button type="button" className="q-btn q-btn-primary" onClick={() => setSettingsOpen(true)}>Fix it</button>
+                </div>
+              )}
               <TiltGate history={playedHistory} />
               {page === "home" && (
                 <Home offline={offline} history={playedHistory} lp={state.lp_history} goal={state.game_goal} outcomes={state.goal_history} tracked={tracked} tier={compareTier} ownTier={ownTier}
@@ -2630,7 +2718,7 @@ function App() {
               {page === "games" && <DailySummary history={playedHistory} lpHistory={state.lp_history} />}
               {page === "games" && state.recording_supported && (recordings.length > 0 || state.record_games) && (
                 <RecordingsLibrary recordings={recordings} recordingOn={state.record_games}
-                  permission={state.recording_permission} status={state.recording} champions={champMap} iconUrl={championIconUrl} onWatch={watch} />
+                  permission={state.recording_permission} onPermission={() => setSettingsOpen(true)} status={state.recording} champions={champMap} iconUrl={championIconUrl} onWatch={watch} />
               )}
               {page === "games" && <MatchHistoryView history={state.match_history} recordingFor={recordingFor} onWatch={watch} />}
             </>
@@ -4955,21 +5043,6 @@ function ChampionStatsBar({ history, filter, onFilter }: {
   );
 }
 
-/** macOS: the TAB overlay cannot work until the user allows it. */
-function OverlayBlocked({ onError }: { onError: (e: string) => void }) {
-  const [asked, setAsked] = useState(false);
-  return (
-    <div className="offline-bar" role="status">
-      <span>{asked ? "Turn on FogChamp in the list that opened. This goes away by itself when it works."
-        : "The TAB overlay is off: macOS does not let FogChamp see that you hold TAB."}</span>
-      <button type="button" className="q-btn q-btn-primary" onClick={() => {
-        setAsked(true);
-        invoke("allow_overlay_keys").catch(e => onError(String(e)));
-      }}>{asked ? "Open again" : "Allow TAB"}</button>
-    </div>
-  );
-}
-
 // --- Post Game View ---
 
 const POS_ORDER: Record<string, number> = {
@@ -6563,7 +6636,7 @@ function OverlayApp() {
   // Fit the overlay window to its content, so nothing is cut off at the
   // bottom whatever cards are showing.
   const ovRootRef = useRef<HTMLDivElement | null>(null);
-  const ovScale = Math.min(1.5, Math.max(0.6, state?.overlay_scale ?? 1));
+  const ovScale = full ? Math.min(1.5, Math.max(0.6, state?.overlay_scale ?? 1)) : Math.min(2.5, Math.max(0.75, state?.mini_scale ?? 1));
   const ovOpacity = Math.min(1, Math.max(0.3, state?.overlay_opacity ?? 0.9));
   useEffect(() => {
     const el = ovRootRef.current;
@@ -6573,7 +6646,7 @@ function OverlayApp() {
       // The rect includes the scale transform. + room for the cards' drop
       // shadow below the last card.
       const r = el.getBoundingClientRect();
-      const h = Math.ceil(r.height) + Math.ceil(28 * ovScale);
+      const h = Math.ceil(r.height) + Math.ceil(28 * (full ? ovScale : 1));
       const w = Math.ceil(r.width);
       const key = `${w}x${h}`;
       if (key === last) return;

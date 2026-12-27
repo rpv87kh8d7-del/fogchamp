@@ -14,6 +14,7 @@ set -euo pipefail
 
 REPO="rpv87kh8d7-del/fogchamp"
 WORK="$HOME/FogChamp-build"
+SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 
 say()  { printf '\n==> %s\n' "$*"; }
 stop() { printf '\nSTOPPED: %s\n' "$*" >&2; exit 1; }
@@ -125,7 +126,8 @@ APP="$CARGO_TARGET_DIR/release/bundle/macos/$NAME.app"
 [ -d "$APP" ] || stop "the build finished, but $NAME.app is missing."
 
 # Signs it for this Mac only; no Apple account needed.
-codesign --force --deep --sign - "$APP"
+say "Signing"
+bash scripts/sign-mac.sh "$APP" "$WORK"
 
 say "Done: $NAME $VERSION"
 echo "Quit $NAME first if an older version is running."
@@ -135,5 +137,10 @@ if [ -d "/Applications/QueryLoL.app" ]; then
   echo "QueryLoL is now called $NAME. Quit QueryLoL, then open $NAME: it takes over"
   echo "your settings and recordings. After that you can delete QueryLoL."
 fi
-echo "macOS asks again for Accessibility (TAB overlay) and Screen Recording."
+echo "If macOS blocks something: the gear in FogChamp > macOS access."
+
+# This script itself, for the next time. Not in a copy of the project.
+if [ -f "$SELF" ] && [ ! -f "$(dirname "$SELF")/../package.json" ] && ! cmp -s scripts/build-mac.sh "$SELF"; then
+  cp scripts/build-mac.sh "$SELF.new" && mv "$SELF.new" "$SELF" && echo "This script was updated too."
+fi
 open -R "$APP"

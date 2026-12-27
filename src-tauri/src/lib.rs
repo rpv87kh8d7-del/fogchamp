@@ -40,6 +40,7 @@ fn save_config(app: &tauri::AppHandle, s: &models::AppState) {
     cfg.live_stats = s.live_stats;
     cfg.mini_stats = s.mini_stats.clone();
     cfg.mini_position = s.mini_position.clone();
+    cfg.mini_scale = Some(s.mini_scale);
     cfg.overlay_position = s.overlay_position.clone();
     cfg.flash_key = s.flash_key.clone();
     cfg.compare_rank = s.compare_rank.clone();
@@ -373,13 +374,99 @@ async fn sync_recording_status(state: &SharedState, rec: &recorder::SharedRecord
     }
 }
 
+/// Asks macOS for Screen Recording, once per run. The earlier answer is dropped
+/// first: one given to an older build looks on in System Settings but does
+/// nothing. Only once, or it would drop the one the player has just given, which
+/// counts only after a restart.
+async fn ask_screen_recording() {
+    static ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if recorder::has_permission() || ASKED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let reset = tokio::process::Command::new("tccutil").args(["reset", "ScreenCapture", DATA_FOLDER]).output().await;
+        log::info!("Screen Recording reset: {:?}", reset.map(|o| o.status));
+    }
+    recorder::request_permission(); // puts the app on the list
+}
+
+/// The button for Screen Recording: asks, and opens the list to turn it on in.
 #[tauri::command]
-async fn open_screen_recording_settings(app_handle: tauri::AppHandle) -> Result<(), String> {
+async fn allow_screen_recording(state: tauri::State<'_, SharedState>, app_handle: tauri::AppHandle) -> Result<(), String> {
+    if !recorder::has_permission() {
+        ask_screen_recording().await;
+        let mut s = state.lock().await;
+        s.recording_asked = true;
+        let _ = app_handle.emit("app-state-changed", s.clone());
+    }
+    open_access_settings("screen".to_string(), app_handle).await
+}
+
+/// Opens a page of macOS' System Settings.
+#[tauri::command]
+async fn open_access_settings(page: String, app_handle: tauri::AppHandle) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
-    app_handle
-        .opener()
-        .open_url("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture", None::<&str>)
-        .map_err(|e| e.to_string())
+    let url = match page.as_str() {
+        "keys" => "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+        "screen" => "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+        "downloads" => "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders",
+        "notifications" => "x-apple.systempreferences:com.apple.Notifications-Settings.extension",
+        _ => return Err(format!("Unknown page: {page}")),
+    };
+    app_handle.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Whether clips can be saved. macOS asks at the first try, and this waits for
+/// the answer.
+#[tauri::command]
+async fn check_downloads(app_handle: tauri::AppHandle) -> Result<bool, String> {
+    let dir = clips_dir(&app_handle)?;
+    tokio::task::spawn_blocking(move || match std::fs::read_dir(&dir) {
+        Ok(_) => true,
+        Err(e) => {
+            log::warn!("Downloads folder: {e}");
+            false
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn test_notification(app_handle: tauri::AppHandle) -> Result<(), String> {
+    notify(&app_handle, "Match found", "This is only a test.");
+    Ok(())
+}
+
+/// Starts the app again, for a permission that counts only then.
+#[tauri::command]
+async fn restart_app(state: tauri::State<'_, SharedState>, app_handle: tauri::AppHandle) -> Result<(), String> {
+    {
+        let s = state.lock().await;
+        if s.status == ConnectionStatus::InGame || s.recording.active {
+            return Err("Restart after the game: it would cut the recording short.".to_string());
+        }
+    }
+    log::info!("Restart asked for");
+    #[cfg(target_os = "macos")]
+    {
+        // Through `open`, as from the Dock, once this one is gone. Started
+        // directly it would not be an app of its own to macOS.
+        let bundle = std::env::current_exe().ok()
+            .and_then(|exe| exe.ancestors().find(|p| p.extension().is_some_and(|x| x == "app")).map(|p| p.to_path_buf()));
+        if let Some(bundle) = bundle {
+            std::process::Command::new("sh")
+                .args(["-c", "n=0; while kill -0 \"$1\" 2>/dev/null && [ $n -lt 50 ]; do sleep 0.2; n=$((n+1)); done; open \"$2\"", "sh"])
+                .arg(std::process::id().to_string())
+                .arg(bundle)
+                .spawn()
+                .map_err(|e| e.to_string())?;
+            app_handle.exit(0);
+            return Ok(());
+        }
+    }
+    app_handle.restart()
 }
 
 /// Finalises the recording off the async runtime and tells the UI.
@@ -405,13 +492,13 @@ async fn set_record_games(
     app_handle: tauri::AppHandle,
 ) -> Result<(), String> {
     if enabled && recorder::SUPPORTED && !recorder::has_permission() {
-        // Ask now rather than as the next game loads. Only the first request
-        // shows a prompt; after that the user must use System Settings.
-        recorder::request_permission();
+        // Ask now rather than as the next game loads.
+        ask_screen_recording().await;
     }
     let mut s = state.lock().await;
     s.record_games = enabled;
     s.recording_permission = recorder::has_permission();
+    s.recording_asked |= enabled && !s.recording_permission;
     if !enabled {
         s.recording.error = None;
     }
@@ -1723,11 +1810,12 @@ async fn set_live_stats(
     Ok(())
 }
 
-/// What the small in-game box shows, and where.
+/// What the small in-game box shows, where, and how big.
 #[tauri::command]
 async fn set_mini_box(
     stats: Vec<String>,
     position: String,
+    scale: f64,
     state: tauri::State<'_, SharedState>,
     app_handle: tauri::AppHandle,
 ) -> Result<(), String> {
@@ -1745,6 +1833,7 @@ async fn set_mini_box(
     let mut s = state.lock().await;
     s.mini_stats = stats;
     s.mini_position = position;
+    s.mini_scale = config::clamp_mini_scale(scale);
     let _ = app_handle.emit("app-state-changed", s.clone());
     save_config(&app_handle, &s);
     move_overlay(&app_handle, &s)
@@ -2192,11 +2281,11 @@ async fn fit_overlay(
 ) -> Result<(), String> {
     let Some(window) = app_handle.get_webview_window("overlay") else { return Ok(()) };
     let scale = window.scale_factor().unwrap_or(1.0);
-    let max_h = window.current_monitor().ok().flatten()
-        .map(|m| m.size().height as f64 / scale - 20.0)
-        .unwrap_or(1040.0);
+    let (max_w, max_h) = window.current_monitor().ok().flatten()
+        .map(|m| (m.size().width as f64 / scale - 20.0, m.size().height as f64 / scale - 20.0))
+        .unwrap_or((720.0, 1040.0));
     let h = height.clamp(24.0, max_h.max(120.0)).ceil();
-    let w = width.unwrap_or(OVERLAY_WIDTH).clamp(80.0, 720.0).ceil();
+    let w = width.unwrap_or(OVERLAY_WIDTH).clamp(80.0, max_w.max(720.0)).ceil();
     let (cur_w, cur_h) = window.inner_size()
         .map(|s| (s.width as f64 / scale, s.height as f64 / scale))
         .unwrap_or((0.0, 0.0));
@@ -2268,11 +2357,7 @@ async fn allow_overlay_keys(app_handle: tauri::AppHandle) -> Result<(), String> 
         log::info!("Accessibility reset: {:?}", reset.map(|o| o.status));
         let _ = keyboard(); // puts the app on the list again
     }
-    use tauri_plugin_opener::OpenerExt;
-    app_handle
-        .opener()
-        .open_url("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility", None::<&str>)
-        .map_err(|e| e.to_string())
+    open_access_settings("keys".to_string(), app_handle).await
 }
 
 /// Shows the overlay in game: all of it while TAB is held, otherwise only CS
@@ -2309,9 +2394,11 @@ async fn overlay_loop(state: SharedState, app_handle: tauri::AppHandle) {
             } else if device_state.is_none() {
                 device_state = keyboard();
             }
+            let recording = recorder::has_permission();
             let mut s = state.lock().await;
-            if s.overlay_blocked == allowed {
+            if s.overlay_blocked == allowed || s.recording_permission != recording {
                 s.overlay_blocked = !allowed;
+                s.recording_permission = recording;
                 let _ = app_handle.emit("app-state-changed", s.clone());
             }
         }
@@ -2506,7 +2593,11 @@ pub fn run() {
             set_item_prices,
             export_clip,
             reveal_clip,
-            open_screen_recording_settings,
+            allow_screen_recording,
+            open_access_settings,
+            check_downloads,
+            test_notification,
+            restart_app,
             get_matchup_notes,
             set_matchup_note,
             get_matchup_record,
@@ -2524,6 +2615,7 @@ pub fn run() {
             recorder::prepare();
             // Load persisted preferences
             let cfg = config::load(app.handle());
+            let mini_scale = cfg.mini_scale();
             let state = app.state::<SharedState>();
             {
                 let mut s = tauri::async_runtime::block_on(state.lock());
@@ -2537,6 +2629,7 @@ pub fn run() {
                 s.match_found_notify = cfg.match_found_notify;
                 s.close_to_tray = cfg.close_to_tray;
                 s.live_stats = cfg.live_stats;
+                s.mini_scale = mini_scale;
                 s.mini_stats = cfg.mini_stats;
                 s.mini_position = cfg.mini_position;
                 s.overlay_position = cfg.overlay_position;

@@ -8,7 +8,7 @@
 
 ## Changes in this fork
 
-Current version: **0.29.5**. The largest changes come first; see [Version history](#version-history) for what came when.
+Current version: **0.29.6**. The largest changes come first; see [Version history](#version-history) for what came when.
 
 ### New features
 
@@ -51,6 +51,7 @@ Current version: **0.29.5**. The largest changes come first; see [Version histor
 
 | Version | Changes |
 |---|---|
+| **0.29.6** | macOS: the settings show every access the app needs from macOS, with a button for each; versions built with `scripts/build-mac.sh` keep the permissions you gave the one before. The small stats box has its own size, larger on a Mac |
 | **0.29.5** | The game's post-game screen is under the recording: scroll down while you watch. A click on a mistake or death there jumps to it in the video |
 | **0.29.4** | The recording player is back to its earlier layout. Filling the screen with the video, with controls over it that fade, is now only in fullscreen (`F`, double-click or the button) |
 | **0.29.3** | The recording player fills the window and has fullscreen (`F` or double-click); the controls lie over the picture and fade while you watch (`H` hides them at once). macOS: if fullscreen League still covers the TAB overlay, the app tries two more ways to get in front, and logs which one works |
@@ -225,7 +226,7 @@ Built with **Tauri** (Rust) + **React** (TypeScript). Lightweight (about 4 MB to
 
 1. Download [`scripts/build-mac.sh`](scripts/build-mac.sh) and run `bash ~/Downloads/build-mac.sh` in Terminal. It builds the app from the newest code; everything it downloads stays in `~/FogChamp-build`
 2. Drag FogChamp from the window that opens into Applications
-3. Allow FogChamp under System Settings → Privacy & Security: **Accessibility** for the TAB overlay (*Allow TAB* on the home screen opens it, also after an update), and **Screen Recording** if you turn on *Record games*, followed by a restart of the app. While a game is running FogChamp has no Dock icon; macOS needs that for an overlay over a fullscreen game
+3. Allow FogChamp under System Settings → Privacy & Security: **Accessibility** for the TAB overlay and **Screen Recording** if you turn on *Record games*, followed by a restart of the app. The gear → *macOS access* lists what is missing and opens the right page. While a game is running FogChamp has no Dock icon; macOS needs that for an overlay over a fullscreen game
 
 ### In-Game Overlay
 
