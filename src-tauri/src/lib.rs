@@ -45,6 +45,7 @@ fn save_config(app: &tauri::AppHandle, s: &models::AppState) {
     cfg.flash_key = s.flash_key.clone();
     cfg.compare_rank = s.compare_rank.clone();
     cfg.overlay_scale = s.overlay_scale;
+    cfg.overlay_sized = true;
     cfg.overlay_opacity = s.overlay_opacity;
     if let Some(puuid) = s.summoner_puuid.as_deref() {
         cfg.set_lp_history(puuid, s.lp_history.clone());
@@ -2111,7 +2112,7 @@ async fn back_to_lobby(
 }
 
 fn clamp_overlay_scale(v: f64) -> f64 {
-    if v.is_finite() { v.clamp(0.6, 1.5) } else { 1.0 }
+    if v.is_finite() { v.clamp(0.6, 2.0) } else { 1.0 }
 }
 
 fn clamp_overlay_opacity(v: f64) -> f64 {
@@ -2615,7 +2616,7 @@ pub fn run() {
             recorder::prepare();
             // Load persisted preferences
             let cfg = config::load(app.handle());
-            let mini_scale = cfg.mini_scale();
+            let (mini_scale, overlay_scale) = (cfg.mini_scale(), clamp_overlay_scale(cfg.overlay_scale()));
             let state = app.state::<SharedState>();
             {
                 let mut s = tauri::async_runtime::block_on(state.lock());
@@ -2643,7 +2644,7 @@ pub fn run() {
                 s.recording_permission = recorder::has_permission();
                 s.flash_key = cfg.flash_key;
                 s.compare_rank = cfg.compare_rank;
-                s.overlay_scale = clamp_overlay_scale(cfg.overlay_scale);
+                s.overlay_scale = overlay_scale;
                 s.overlay_opacity = clamp_overlay_opacity(cfg.overlay_opacity);
                 // Everything of an account waits for the client, unless the
                 // last player is known; the watcher corrects it on login.

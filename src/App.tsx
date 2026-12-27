@@ -6,6 +6,7 @@ import { Toggle, Segmented, Select, GearIcon, useDismiss, SectionLabel, Badge, C
 import { Home, weekLp } from "./Home";
 import { matchPrompt } from "./matchPrompt";
 import { settleTeam } from "./roles";
+import { overlayLayout, OVERLAY_COLUMN, OVERLAY_GAP, type OverlayLayout } from "./overlayLayout";
 import { isApex, lpChange, type LpChange } from "./lp";
 import { mistakesByTime, trackedGames, type GameMistakes, type ReviewItem } from "./habits";
 import { useRecordings, RecordingCard, RecordingPlayer, RecordingsLibrary, RecordingNotice, RecIndicator, WatchPill, fmtClock as fmtGameClock, type Recording, type ChampionMap, type RecordingStatus, type Mistake } from "./recordings";
@@ -2199,7 +2200,7 @@ const MINI_STATS: { key: MiniStat; label: string }[] = [
 ];
 const MINI_POSITIONS = [{ value: "same", label: "With the overlay" }, ...OVERLAY_POSITIONS.filter(p => p.value !== "off")];
 
-const OVERLAY_SCALES = [80, 90, 100, 110, 120, 130].map(v => ({ value: String(v), label: `${v}%` }));
+const OVERLAY_SCALES = [80, 90, 100, 110, 120, 130, 150, 175, 200].map(v => ({ value: String(v), label: `${v}%` }));
 const MINI_SCALES = [75, 100, 125, 150, 175, 200, 225, 250].map(v => ({ value: String(v), label: `${v}%` }));
 const CUE_VOLUMES = [20, 40, 60, 80, 100].map(v => ({ value: String(v), label: `${v}%` }));
 const VIDEO_ENCODERS = [
@@ -6636,7 +6637,20 @@ function OverlayApp() {
   // Fit the overlay window to its content, so nothing is cut off at the
   // bottom whatever cards are showing.
   const ovRootRef = useRef<HTMLDivElement | null>(null);
-  const ovScale = full ? Math.min(1.5, Math.max(0.6, state?.overlay_scale ?? 1)) : Math.min(2.5, Math.max(0.75, state?.mini_scale ?? 1));
+  // Measured after every render, before it is painted: the cards change as the
+  // game goes on.
+  const [layout, setLayout] = useState<OverlayLayout>({ scale: 1, columns: 1, height: 0 });
+  useLayoutEffect(() => {
+    const el = ovRootRef.current;
+    if (!full || !el || !state?.live_game) return;
+    const wanted = Math.min(2, Math.max(0.6, state.overlay_scale ?? 1));
+    const cards = [...el.children].map(c => (c as HTMLElement).offsetHeight).filter(h => h > 0);
+    const next = overlayLayout(cards, wanted, window.screen.width * 0.9, window.screen.height - 20 - 28 * wanted);
+    next.scale = Math.max(next.scale, 0.6); // readable, whatever the screen says
+    if (next.scale !== layout.scale || next.columns !== layout.columns || next.height !== layout.height) setLayout(next);
+  });
+  const ovScale = full ? layout.scale : Math.min(2.5, Math.max(0.75, state?.mini_scale ?? 1));
+  const wide = full && layout.columns === 2;
   const ovOpacity = Math.min(1, Math.max(0.3, state?.overlay_opacity ?? 0.9));
   useEffect(() => {
     const el = ovRootRef.current;
@@ -6658,7 +6672,9 @@ function OverlayApp() {
     fit();
     return () => ro.disconnect();
   }, [!!state?.live_game, ovScale, full]);
-  const ovStyle = { transform: ovScale !== 1 ? `scale(${ovScale})` : undefined, transformOrigin: "top left", ["--ov-alpha" as string]: String(ovOpacity) } as React.CSSProperties;
+  const ovStyle = { transform: ovScale !== 1 ? `scale(${ovScale})` : undefined, transformOrigin: "top left", ["--ov-alpha" as string]: String(ovOpacity),
+    // + 1 px per card for heights that were rounded down.
+    ...(wide ? { width: OVERLAY_COLUMN * 2 + OVERLAY_GAP, height: layout.height + 12 } : {}) } as React.CSSProperties;
 
   // Matchup notes are written in the main window (champ select); reload them
   // each time a game starts so a note saved just before loading shows up.
@@ -6750,7 +6766,7 @@ function OverlayApp() {
     ? { text: `Goal · ${goalNow.value} / ${goalText(state.game_goal)}`, met: goalNow.met } : null;
 
   return (
-    <div className="overlay" ref={ovRootRef} style={ovStyle}>
+    <div className={`overlay ${wide ? "is-wide" : ""}`} ref={ovRootRef} style={ovStyle}>
       {/* Header: ally kills + game time + gold diff + enemy kills */}
       <div className="ov-card ov-header">
         <span className="ov-score ov-score-ally">{allyKills}<span className="ov-score-label">kills</span></span>

@@ -58,6 +58,9 @@ pub struct UserConfig {
     pub compare_rank: String,
     #[serde(default = "default_overlay_scale")]
     pub overlay_scale: f64,
+    /// Whether that size is from 0.29.8 or later: `UserConfig::overlay_scale`.
+    #[serde(default)]
+    pub overlay_sized: bool,
     #[serde(default = "default_overlay_opacity")]
     pub overlay_opacity: f64,
 
@@ -165,6 +168,12 @@ pub fn clamp_mini_scale(v: f64) -> f64 {
 }
 
 impl UserConfig {
+    /// On a Mac the overlay was too small to read at the size it always had, so
+    /// that size becomes a larger one, once.
+    pub fn overlay_scale(&self) -> f64 {
+        if cfg!(target_os = "macos") && !self.overlay_sized && self.overlay_scale == 1.0 { 1.5 } else { self.overlay_scale }
+    }
+
     /// The small box followed the overlay's size before it had its own. On a
     /// Mac that was far too small to read during a game.
     pub fn mini_scale(&self) -> f64 {

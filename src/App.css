@@ -1380,6 +1380,9 @@
   font-family: Inter, -apple-system, sans-serif; color: var(--text-primary);
   display: flex; flex-direction: column; gap: 8px; width: 340px; box-sizing: border-box;
 }
+/* Two columns, when one would be taller than the screen (overlayLayout.ts). */
+.overlay.is-wide { flex-wrap: wrap; align-content: flex-start; }
+.overlay.is-wide > * { flex: none; width: 340px; }
 .ov-card {
   background: rgba(10, 14, 19, var(--ov-alpha, 0.9)); border: 1px solid rgba(232, 228, 222, 0.1);
   border-radius: 14px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
