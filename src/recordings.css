@@ -143,19 +143,36 @@
 
 .is-full.rec-player { background: #000; }
 .is-full .rec-view { display: block; }
-.is-full .rec-chrome { position: absolute; inset: 0; display: flex; flex-direction: column; pointer-events: none; transition: opacity .25s ease; }
+.is-full .rec-chrome { position: absolute; inset: 0; display: flex; flex-direction: column; pointer-events: none; }
 .is-full .rec-chrome > * { pointer-events: auto; }
 .is-full .rec-middle { flex: 1; min-height: 0; display: flex; justify-content: flex-end; align-items: flex-start; padding: 12px 24px; }
 .is-full .rec-chrome > .rec-middle { pointer-events: none; }
 .is-full .rec-side { pointer-events: auto; }
 .is-full .rec-bottom {
-  flex: none; gap: 10px; margin: 0; padding: 28px 24px 18px;
+  position: relative; isolation: isolate; flex: none; gap: 10px; margin: 0; padding: 28px 24px 8px;
+}
+.is-full .rec-bottom::before {
+  content: ""; position: absolute; inset: 0; z-index: -1;
   background: linear-gradient(0deg, rgba(5,8,11,.94) 0%, rgba(5,8,11,.86) 72%, rgba(5,8,11,0) 100%);
 }
 /* Only watching: the controls fade. */
 .rec-player.is-idle { cursor: none; }
-.is-idle .rec-chrome { opacity: 0; transition-duration: .6s; }
+.is-full :is(.rec-player-head, .rec-review, .rec-side, .rec-controls, .rec-clip, .rec-timeline, .rec-axis, .rec-track-mk, .rec-track-lane) { transition: opacity .25s ease; }
+.is-full .rec-bottom::before { transition: opacity .25s ease; }
+.is-idle :is(.rec-player-head, .rec-review, .rec-side, .rec-controls, .rec-clip), .is-idle .rec-bottom::before { opacity: 0; transition-duration: .6s; }
 .is-idle .rec-chrome > *, .is-idle .rec-side { pointer-events: none; }
+/* The gold lead stays, small, below the picture. It is the timeline, which
+   grows back over the picture with its moments when the mouse moves. */
+.is-full.has-gold .rec-stage { bottom: 48px; }
+.is-full .rec-timeline { order: 1; }
+.is-full .rec-track { transition: height .3s ease; }
+.is-full .rec-gold { transition: height .3s ease; }
+.is-full .rec-axis { height: 15px; transition: opacity .25s ease, height .3s ease, margin .3s ease; }
+.is-idle .rec-track { height: 32px; }
+.is-idle .rec-gold { height: 24px; }
+.is-idle .rec-axis { height: 0; margin-top: -6px; opacity: 0; overflow: hidden; }
+.is-idle :is(.rec-track-mk, .rec-track-lane, .rec-review-band, .rec-clip-band, .rec-gold-label) { opacity: 0; transition-duration: .6s; }
+.rec-player.is-idle:not(.has-gold) .rec-timeline { opacity: 0; }
 /* Clears the macOS traffic lights: the window uses an overlay title bar. */
 .rec-player-head {
   grid-area: head; height: 60px; flex: none; display: flex; align-items: center; justify-content: space-between;
@@ -253,12 +270,24 @@
 .rec-playbtn:hover { background: #dcae4e; }
 .rec-clock { margin-left: 10px; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .rec-clock span { color: var(--text-secondary); font-weight: 500; }
-.rec-filter { height: 32px; padding: 0 11px; border-radius: 999px; border-color: var(--border); color: var(--rec-text-3); font-size: 12px; gap: 7px; }
+.rec-filter { height: 32px; padding: 0 9px; border-radius: 999px; border-color: var(--border); color: var(--rec-text-3); font-size: 12px; gap: 6px; }
 .rec-filter .rec-mk { opacity: .35; }
 .rec-filter.is-on { background: var(--rec-line); border-color: var(--rec-line-strong); color: var(--text-primary); }
 .rec-filter.is-on .rec-mk { opacity: 1; }
-.rec-seg { display: flex; margin-left: 8px; padding: 3px; border-radius: 8px; background: #0d141c; border: 1px solid var(--border); }
-.rec-seg .rec-btn { height: 28px; min-width: 42px; padding: 0 8px; border-radius: 6px; font-size: 12px; color: #9aa4b2; }
+.rec-vol { position: relative; margin-left: 4px; }
+.rec-vol-pop { position: absolute; bottom: 100%; left: 50%; z-index: 6; translate: -50% 0; padding-bottom: 6px; opacity: 0; visibility: hidden; transition: opacity .15s ease, visibility .15s; }
+.rec-vol:hover .rec-vol-pop, .rec-vol:focus-within .rec-vol-pop { opacity: 1; visibility: visible; }
+.rec-vol-box {
+  display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; border-radius: 10px;
+  background: #131c26; border: 1px solid var(--rec-line-strong); box-shadow: 0 8px 24px rgba(0,0,0,.5);
+}
+.rec-vol-box span { min-width: 34px; text-align: right; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.rec-vol-box input { -webkit-appearance: none; appearance: none; width: 110px; height: 20px; margin: 0; background: none; cursor: pointer; }
+.rec-vol-box input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--accent-gold) var(--vol), var(--surface-3) var(--vol)); }
+.rec-vol-box input::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: var(--text-primary); }
+.rec-vol-box input:focus-visible { outline: 2px solid var(--accent-gold); outline-offset: 2px; border-radius: 4px; }
+.rec-seg { display: flex; margin-left: 6px; padding: 3px; border-radius: 8px; background: #0d141c; border: 1px solid var(--border); }
+.rec-seg .rec-btn { height: 28px; min-width: 36px; padding: 0 6px; border-radius: 6px; font-size: 12px; color: #9aa4b2; }
 .rec-seg .rec-btn.is-on { background: var(--accent-gold); color: #0a0e13; }
 
 /* Clip export: a band on the track plus one row under the controls. */
@@ -401,7 +430,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .rec-card, .rec-player, .rec-toast, .rec-live-dot { animation: none; }
-  .rec-tile, .rec-btn, .rec-chrome { transition: none; }
+  .rec-tile, .rec-btn, .is-full .rec-chrome *, .is-full .rec-bottom::before { transition: none; }
 }
 
 /* Shown on the stage when the video file can't be loaded. */

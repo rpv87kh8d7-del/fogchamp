@@ -80,7 +80,7 @@ const offsetOf = (r: Recording) => r.offset_secs ?? 0;
 const toVideo = (r: Recording, gameT: number) => Math.max(0, gameT + offsetOf(r));
 const gameLength = (r: Recording) => Math.max(0, r.duration_secs - offsetOf(r));
 /** The size is in the address so a file rewritten in place is loaded afresh. */
-const videoUrl = (r: Recording) => `${convertFileSrc(r.path)}?v=${r.bytes}`;
+export const videoUrl = (r: Recording) => `${convertFileSrc(r.path)}?v=${r.bytes}`;
 
 export function fmtClock(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
@@ -144,7 +144,7 @@ const resultLabel = (r: Recording) =>
   r.win === true ? "Victory" : r.win === false ? "Defeat" : r.interrupted ? "Interrupted" : "Practice";
 const resultClass = (r: Recording) => r.win === true ? "rec-win" : r.win === false ? "rec-loss" : "rec-neutral";
 
-function Icon({ name, size = 16 }: { name: "play" | "pause" | "keep" | "kept" | "trash" | "prev" | "next" | "folder" | "close" | "clip" | "warn" | "full" | "unfull" | "list"; size?: number }) {
+function Icon({ name, size = 16 }: { name: "play" | "pause" | "keep" | "kept" | "trash" | "prev" | "next" | "folder" | "close" | "clip" | "warn" | "full" | "unfull" | "list" | "sound" | "muted"; size?: number }) {
   const p = { width: size, height: size, viewBox: "0 0 24 24", "aria-hidden": true } as const;
   switch (name) {
     case "play": return <svg {...p}><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg>;
@@ -159,6 +159,8 @@ function Icon({ name, size = 16 }: { name: "play" | "pause" | "keep" | "kept" | 
     case "warn": return <svg {...p}><path d="M12 4l9 16H3z M12 10v4 M12 17v.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
     case "full": return <svg {...p}><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
     case "unfull": return <svg {...p}><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+    case "sound": return <svg {...p}><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor" /><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>;
+    case "muted": return <svg {...p}><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor" /><path d="M16 9.5l5 5M21 9.5l-5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>;
     case "list": return <svg {...p}><path d="M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>;
     case "close": return <svg {...p}><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>;
   }
@@ -344,6 +346,38 @@ const FADE_PAUSED = 6000;
 
 const savedList = () => { try { return localStorage.getItem("fogchamp.player.list") !== "off"; } catch { return true; } };
 
+/** Volume (0-1) and mute, the same for every recording and kept for next time. */
+interface Sound { volume: number; muted: boolean }
+const savedSound = (): Sound => {
+  try {
+    const s = JSON.parse(localStorage.getItem("fogchamp.player.sound") ?? "");
+    return { volume: Math.min(1, Math.max(0, Number(s.volume))) || 0, muted: s.muted === true };
+  } catch { return { volume: 1, muted: false }; }
+};
+
+/** A button that mutes, with a slider above it while the mouse is there. */
+function Volume({ sound, onChange }: { sound: Sound; onChange: (s: Sound) => void }) {
+  const silent = sound.muted || sound.volume === 0;
+  const shown = silent ? 0 : Math.round(sound.volume * 100);
+  return (
+    <div className="rec-vol">
+      <button className="rec-btn rec-icon" aria-label={silent ? "Unmute" : "Mute"} onClick={() => onChange(toggleMute(sound))}>
+        <Icon name={silent ? "muted" : "sound"} size={18} />
+      </button>
+      <div className="rec-vol-pop">
+        <div className="rec-vol-box">
+          {/* Lets go of the keyboard after a drag, so Space plays again. */}
+          <input type="range" min={0} max={100} step={5} value={shown} aria-label="Volume" style={{ ["--vol" as string]: `${shown}%` }}
+            onChange={(e) => { const v = Number(e.target.value) / 100; onChange(v > 0 ? { volume: v, muted: false } : { ...sound, muted: true }); }}
+            onPointerUp={(e) => e.currentTarget.blur()} />
+          <span>{shown}%</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+const toggleMute = (s: Sound): Sound => s.muted || s.volume === 0 ? { volume: s.volume || 0.5, muted: false } : { ...s, muted: true };
+
 export function RecordingPlayer({ rec, startAt, champions, onClose, review, below, seekRef }: {
   rec: Recording; startAt?: number; champions: ChampionMap; onClose: () => void; review?: Review;
   /** The game's post-game screen, under the player. */
@@ -413,6 +447,9 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review, belo
   }, [playing]);
 
   useEffect(() => { if (video.current) video.current.playbackRate = rate; }, [rate]);
+  const [sound, setSoundState] = useState(savedSound);
+  const setSound = (s: Sound) => { setSoundState(s); try { localStorage.setItem("fogchamp.player.sound", JSON.stringify(s)); } catch { /* only not remembered */ } };
+  useEffect(() => { if (video.current) { video.current.volume = sound.volume; video.current.muted = sound.muted; } }, [sound]);
 
   const seek = (t: number) => {
     const v = Math.min(Math.max(0, t), len);
@@ -460,6 +497,7 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review, belo
       if (k === "escape") { if (full) setFull(false); else onClose(); return; }
       wake();
       if (k === " " || k === "k") { e.preventDefault(); toggle(); }
+      else if (k === "m") setSound(toggleMute(sound));
       else if (k === "j") seek(now - 5);
       else if (k === "l") seek(now + 5);
       else if (review && k === "arrowright") { e.preventDefault(); goTo(review.index + 1); }
@@ -511,7 +549,7 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review, belo
   };
 
   return (
-    <div className={`rec-player ${full ? "is-full" : ""} ${full && idle ? "is-idle" : ""} ${review ? "has-review" : ""} ${below ? "has-below" : ""}`} role="dialog" aria-label="Recording player" ref={page}
+    <div className={`rec-player ${full ? "is-full" : ""} ${full && idle ? "is-idle" : ""} ${review ? "has-review" : ""} ${below ? "has-below" : ""} ${gold ? "has-gold" : ""}`} role="dialog" aria-label="Recording player" ref={page}
       onScroll={(e) => setIsBelow(e.currentTarget.scrollTop > e.currentTarget.clientHeight / 2)}
       onMouseMove={(e) => { if (e.movementX || e.movementY) wake(); }} onMouseDown={wake} onWheel={wake} onFocusCapture={wake}>
       <div className="rec-view">
@@ -635,6 +673,7 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review, belo
               <span><kbd>&larr;</kbd> <kbd>&rarr;</kbd> {review ? "previous, next" : "moments"}</span>
               <span><kbd>J</kbd> <kbd>L</kbd> ±5s</span>
               <span><kbd>Space</kbd> play</span>
+              <span><kbd>M</kbd> mute</span>
               <span><kbd>I</kbd> <kbd>O</kbd> clip</span>
               <span><kbd>F</kbd> fullscreen</span>
               {full && <span><kbd>H</kbd> hide controls</span>}
@@ -688,6 +727,7 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review, belo
               <button className="rec-btn rec-step" onClick={() => seek(now + 5)} aria-label="Forward 5 seconds">+5s</button>
               <button className="rec-btn rec-icon" onClick={() => nextM && jump(nextM)} disabled={!nextM} aria-label="Next moment"><Icon name="next" /></button>
               <span className="rec-clock">{fmtClock(gameNow)} <span>/ {fmtClock(gameLength(rec))}</span></span>
+              <Volume sound={sound} onChange={setSound} />
             </div>
             <div className="rec-controls-group">
               {([["kill", "Kills", "rec-mk-kill"], ["death", "Deaths", "rec-mk-death"], ["obj", "Objectives", "rec-mk-obj"],

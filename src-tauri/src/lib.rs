@@ -41,6 +41,7 @@ fn save_config(app: &tauri::AppHandle, s: &models::AppState) {
     cfg.mini_stats = s.mini_stats.clone();
     cfg.mini_position = s.mini_position.clone();
     cfg.mini_scale = Some(s.mini_scale);
+    cfg.mini_spot = s.mini_spot;
     cfg.overlay_position = s.overlay_position.clone();
     cfg.flash_key = s.flash_key.clone();
     cfg.compare_rank = s.compare_rank.clone();
@@ -1828,13 +1829,27 @@ async fn set_mini_box(
     if stats.is_empty() {
         return Err("Pick at least one".to_string());
     }
-    if position != "same" && !config::OVERLAY_POSITIONS.contains(&position.as_str()) {
+    if !["same", "custom"].contains(&position.as_str()) && !config::OVERLAY_POSITIONS.contains(&position.as_str()) {
         return Err(format!("Invalid position: {}", position));
     }
     let mut s = state.lock().await;
     s.mini_stats = stats;
     s.mini_position = position;
     s.mini_scale = config::clamp_mini_scale(scale);
+    let _ = app_handle.emit("app-state-changed", s.clone());
+    save_config(&app_handle, &s);
+    move_overlay(&app_handle, &s)
+}
+
+/// The player's own spot for the small box, which goes there.
+#[tauri::command]
+async fn set_mini_spot(x: f64, y: f64, state: tauri::State<'_, SharedState>, app_handle: tauri::AppHandle) -> Result<(), String> {
+    if !x.is_finite() || !y.is_finite() {
+        return Err("Invalid spot".to_string());
+    }
+    let mut s = state.lock().await;
+    s.mini_spot = [x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)];
+    s.mini_position = "custom".to_string();
     let _ = app_handle.emit("app-state-changed", s.clone());
     save_config(&app_handle, &s);
     move_overlay(&app_handle, &s)
@@ -2210,8 +2225,8 @@ async fn write_pool_item_sets(
 const OVERLAY_WIDTH: f64 = 340.0;
 
 /// Put the overlay in the chosen corner, using the window's actual size so a
-/// bottom corner keeps the whole overlay on screen.
-fn place_overlay(window: &tauri::WebviewWindow, position: &str) -> Result<(), String> {
+/// bottom corner keeps the whole overlay on screen. "custom" is `spot`.
+fn place_overlay(window: &tauri::WebviewWindow, position: &str, spot: [f64; 2]) -> Result<(), String> {
     let monitor = window.current_monitor()
         .map_err(|e| format!("Failed to get monitor: {}", e))?
         .ok_or("No monitor found")?;
@@ -2228,6 +2243,11 @@ fn place_overlay(window: &tauri::WebviewWindow, position: &str) -> Result<(), St
         "top-right" => (sw - ow - margin, margin),
         "bottom-left" => (margin, sh - oh - margin),
         "bottom-right" => (sw - ow - margin, sh - oh - margin),
+        // The same sum as in BoxPlacer.tsx.
+        "custom" => (
+            margin + (f64::from((sw - ow - 2 * margin).max(0)) * spot[0]) as i32,
+            margin + (f64::from((sh - oh - 2 * margin).max(0)) * spot[1]) as i32,
+        ),
         "center" => (sw / 2 - ow / 2, sh / 2 - oh / 2),
         _ => (margin, margin),
     };
@@ -2268,7 +2288,7 @@ fn overlay_spot<'a>(full: bool, overlay: &'a str, mini: &'a str) -> &'a str {
 fn move_overlay(app_handle: &tauri::AppHandle, s: &AppState) -> Result<(), String> {
     let Some(window) = app_handle.get_webview_window("overlay") else { return Ok(()) };
     let full = OVERLAY_FULL.load(std::sync::atomic::Ordering::Relaxed);
-    place_overlay(&window, overlay_spot(full, &s.overlay_position, &s.mini_position))
+    place_overlay(&window, overlay_spot(full, &s.overlay_position, &s.mini_position), s.mini_spot)
 }
 
 /// Called by the overlay with the height of its content, so the window fits
@@ -2577,6 +2597,7 @@ pub fn run() {
             set_close_to_tray,
             set_live_stats,
             set_mini_box,
+            set_mini_spot,
             get_match_scoreboard,
             launch_league,
             set_flash_key,
@@ -2631,6 +2652,7 @@ pub fn run() {
                 s.close_to_tray = cfg.close_to_tray;
                 s.live_stats = cfg.live_stats;
                 s.mini_scale = mini_scale;
+                s.mini_spot = cfg.mini_spot;
                 s.mini_stats = cfg.mini_stats;
                 s.mini_position = cfg.mini_position;
                 s.overlay_position = cfg.overlay_position;

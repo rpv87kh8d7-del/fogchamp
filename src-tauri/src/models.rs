@@ -102,6 +102,7 @@ pub struct AppState {
     pub mini_stats: Vec<String>,
     pub mini_position: String,
     pub mini_scale: f64,
+    pub mini_spot: [f64; 2],
     pub recording_supported: bool,
     /// Screen Recording permission granted (macOS). Rechecked while the
     /// setting is on, since the user grants it in System Settings.
@@ -321,6 +322,7 @@ impl Default for AppState {
             mini_stats: vec!["cs_min".to_string(), "gold_min".to_string()],
             mini_position: "same".to_string(),
             mini_scale: 1.0,
+            mini_spot: crate::config::default_mini_spot(),
             recording_supported: crate::recorder::SUPPORTED,
             recording_permission: false,
             recording_asked: false,

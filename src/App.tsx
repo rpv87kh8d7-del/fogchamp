@@ -5,6 +5,7 @@ import { parseItemStats, emptyItemStats, type ItemStats } from "./itemStats";
 import { Toggle, Segmented, Select, GearIcon, useDismiss, SectionLabel, Badge, CheckIcon, WarnIcon } from "./ui";
 import { Home, weekLp } from "./Home";
 import { matchPrompt } from "./matchPrompt";
+import { BoxPlacer, type Spot } from "./BoxPlacer";
 import { settleTeam } from "./roles";
 import { overlayLayout, OVERLAY_COLUMN, OVERLAY_GAP, type OverlayLayout } from "./overlayLayout";
 import { isApex, lpChange, type LpChange } from "./lp";
@@ -363,6 +364,7 @@ interface AppState {
   mini_stats: MiniStat[];
   mini_position: string;
   mini_scale: number;
+  mini_spot: Spot;
   overlay_position: string;
   /** macOS: the permission for reading TAB is missing. */
   overlay_blocked: boolean;
@@ -2198,7 +2200,7 @@ const MINI_STATS: { key: MiniStat; label: string }[] = [
   { key: "kda", label: "KDA" }, { key: "kp", label: "Kill participation" }, { key: "vision", label: "Vision score" },
   { key: "goal", label: "Your goal" },
 ];
-const MINI_POSITIONS = [{ value: "same", label: "With the overlay" }, ...OVERLAY_POSITIONS.filter(p => p.value !== "off")];
+const MINI_POSITIONS = [{ value: "same", label: "With the overlay" }, ...OVERLAY_POSITIONS.filter(p => p.value !== "off"), { value: "custom", label: "Your own spot" }];
 
 const OVERLAY_SCALES = [80, 90, 100, 110, 120, 130, 150, 175, 200].map(v => ({ value: String(v), label: `${v}%` }));
 const MINI_SCALES = [75, 100, 125, 150, 175, 200, 225, 250].map(v => ({ value: String(v), label: `${v}%` }));
@@ -2293,7 +2295,8 @@ function MacAccess({ state, onError }: { state: AppState; onError: (e: string) =
 }
 
 /** Settings live behind the gear instead of a toolbar row on every screen. */
-function SettingsMenu({ state, open, setOpen, onError }: {
+function SettingsMenu({ state, open, setOpen, onError, onPlace }: {
+  onPlace: () => void;
   state: AppState; open: boolean; setOpen: (open: boolean) => void; onError: (e: string) => void;
 }) {
   const ref = useDismiss(open, () => setOpen(false));
@@ -2367,8 +2370,9 @@ function SettingsMenu({ state, open, setOpen, onError }: {
                 <div className="settings-row">
                   <span className="settings-row-label">Position</span>
                   <Select label="Small box position" value={state.mini_position} options={MINI_POSITIONS}
-                    onChange={(position) => setBox({ position })} />
+                    onChange={(position) => { if (position === "custom") onPlace(); else setBox({ position }); }} />
                 </div>
+                <button type="button" className="q-btn q-btn-secondary settings-test" onClick={onPlace}>Place it on a picture of your game</button>
                 <div className="settings-row">
                   <span className="settings-row-label">Size</span>
                   <Select label="Small box size" value={String(Math.round(state.mini_scale * 100))} options={MINI_SCALES}
@@ -2483,7 +2487,7 @@ function App() {
     draft: null, ranked: null, lp_history: [], ban_suggestions: [], prediction: null,
     match_history: [], live_game: null, post_game: null,
     game_mode: "classic", aram_bench: [], advice: null, ban_phase_active: false,
-    auto_apply: true, tts_enabled: false, cue_volume: 100, video_encoder: "auto", gpu_encoder_failed: false, record_games: false, match_found_notify: true, close_to_tray: true, live_stats: true, mini_stats: ["cs_min", "gold_min"], mini_position: "same", mini_scale: 1, overlay_position: "top-left", overlay_blocked: false, recording_supported: false, recording_permission: false, recording_asked: false, recording: { active: false, error: null }, region: "euw", flash_key: "auto", compare_rank: "own", flash_key_detected: null,
+    auto_apply: true, tts_enabled: false, cue_volume: 100, video_encoder: "auto", gpu_encoder_failed: false, record_games: false, match_found_notify: true, close_to_tray: true, live_stats: true, mini_stats: ["cs_min", "gold_min"], mini_position: "same", mini_scale: 1, mini_spot: [1, 0.65], overlay_position: "top-left", overlay_blocked: false, recording_supported: false, recording_permission: false, recording_asked: false, recording: { active: false, error: null }, region: "euw", flash_key: "auto", compare_rank: "own", flash_key_detected: null,
     game_goal: null, goal_history: [], mistake_history: [], team_items: null, overlay_scale: 1, overlay_opacity: 0.9,
   });
   const [runesLoaded, setRunesLoaded] = useState(false);
@@ -2491,6 +2495,7 @@ function App() {
   const [playerProfile, setPlayerProfile] = useState<{ name: string; rank: string; matches: MatchHistoryEntry[] } | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [placing, setPlacing] = useState(false);
   const blocked = macBlocked(state);
   const errorTimeout = useRef<number | null>(null);
   const recordings = useRecordings();
@@ -2634,7 +2639,7 @@ function App() {
           {inLobby && page === "home" && lpWeek !== null && lpWeek !== 0 && (
             <span className="home-week">{lpWeek > 0 ? "up" : "down"} {Math.abs(lpWeek)} LP this week</span>
           )}
-          {(isConnected || offline || IS_MAC) && <SettingsMenu state={state} open={settingsOpen} setOpen={setSettingsOpen} onError={showError} />}
+          {(isConnected || offline || IS_MAC) && <SettingsMenu state={state} open={settingsOpen} setOpen={setSettingsOpen} onError={showError} onPlace={() => { setSettingsOpen(false); setPlacing(true); }} />}
         </div>
       </header>
 
@@ -2958,6 +2963,11 @@ function App() {
               goalOutcome={state.goal_history.find(o => o.game_id === watchedRec.game_id)}
               lpHistory={state.lp_history} matches={state.match_history} />
           )} />
+      )}
+
+      {placing && (
+        <BoxPlacer stats={state.mini_stats} scale={state.mini_scale} start={state.mini_spot} recordings={recordings} onClose={() => setPlacing(false)}
+          onSave={([x, y]) => { setPlacing(false); invoke("set_mini_spot", { x, y }).catch(e => showError(String(e))); }} />
       )}
 
       {/* Loading overlay */}

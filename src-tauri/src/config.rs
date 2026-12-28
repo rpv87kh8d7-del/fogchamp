@@ -38,7 +38,7 @@ pub struct UserConfig {
     #[serde(default = "default_true")]
     pub live_stats: bool,
     /// What that small box shows (`MINI_STATS`), and where: an overlay
-    /// position, or "same" as the TAB overlay.
+    /// position, "same" as the TAB overlay, or "custom" for `mini_spot`.
     #[serde(default = "default_mini_stats")]
     pub mini_stats: Vec<String>,
     #[serde(default = "default_mini_position")]
@@ -46,6 +46,10 @@ pub struct UserConfig {
     /// Its size. None until the player picks one: `UserConfig::mini_scale`.
     #[serde(default)]
     pub mini_scale: Option<f64>,
+    /// The player's own spot, as a share (0-1) of the room the box has on the
+    /// screen, from the left and from the top.
+    #[serde(default = "default_mini_spot")]
+    pub mini_spot: [f64; 2],
     #[serde(default = "default_overlay_position")]
     pub overlay_position: String,
     /// The player has been told so once.
@@ -162,6 +166,8 @@ fn default_flash_key() -> String { "auto".to_string() }
 fn default_volume() -> u8 { 100 }
 fn default_compare_rank() -> String { "own".to_string() }
 fn default_mini_stats() -> Vec<String> { vec!["cs_min".into(), "gold_min".into()] }
+/// Bottom right, above the teammates' icons (`TEAM_SPOT` in BoxPlacer.tsx).
+pub fn default_mini_spot() -> [f64; 2] { [1.0, 0.65] }
 /// The sizes of the small box, in steps of a quarter.
 pub fn clamp_mini_scale(v: f64) -> f64 {
     if v.is_finite() { ((v * 4.0).round() / 4.0).clamp(0.75, 2.5) } else { 1.0 }
