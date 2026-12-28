@@ -1,4 +1,5 @@
 mod advisor;
+mod build_picks;
 mod clip;
 mod config;
 mod launch;
@@ -222,6 +223,23 @@ fn fill_recording_gold(app: &tauri::AppHandle, creds: &models::LcuCredentials) {
 /// Swaps the build's spells (and the spell alternatives) so Flash sits on
 /// the user's key. Done when the build is stored, so the UI shows the same
 /// order the client receives and every apply path inherits it.
+/// The suggested build with the player's choices in it, Flash on their key.
+fn combine_build(s: &mut AppState) {
+    s.build = s.suggested_build.as_ref().map(|b| s.build_picks.on(b));
+    orient_build_spells(s);
+}
+
+/// One write to the client at a time: two rune pages made at once would delete
+/// each other's.
+static WRITING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// The build as it is once it is our turn to write: the player may have chosen
+/// something else while we waited.
+async fn current_build(state: &SharedState, champion_id: i64) -> Option<models::ChampionBuild> {
+    let s = state.lock().await;
+    if s.champion_id == Some(champion_id) { s.build.clone() } else { None }
+}
+
 fn orient_build_spells(s: &mut AppState) {
     let key = match s.flash_key.as_str() {
         "D" | "F" => Some(s.flash_key.clone()),
@@ -236,6 +254,12 @@ fn orient_build_spells(s: &mut AppState) {
         }
     };
     if let Some(ids) = s.build.as_mut().and_then(|b| b.summoner_spells.as_mut()) {
+        orient(ids);
+    }
+    if let Some(ids) = s.suggested_build.as_mut().and_then(|b| b.summoner_spells.as_mut()) {
+        orient(ids);
+    }
+    if let Some(ids) = s.build_picks.spells.as_mut() {
         orient(ids);
     }
     if let Some(alts) = s.build_alternatives.as_mut() {
@@ -754,23 +778,27 @@ async fn refresh_matchup(
         (base.build.clone(), None)
     };
 
-    let (old, auto_apply, summoner_id, alts, adjusted_vs, team) = {
+    let (old, build, auto_apply, summoner_id, alts, adjusted_vs, team) = {
         let mut s = state.lock().await;
         if s.champion_id != Some(base.champion_id) {
             return;
         }
         let old = s.build.clone();
-        s.build = Some(build.clone());
+        s.suggested_build = Some(build);
         let adjusted_vs = matchup.as_ref().map(|m| m.opponent_id);
         s.matchup = matchup;
-        orient_build_spells(&mut s);
+        // What the player chose stays.
+        combine_build(&mut s);
+        let Some(build) = s.build.clone() else { return };
         let _ = app_handle.emit("app-state-changed", s.clone());
-        (old, s.auto_apply, s.summoner_id, s.build_alternatives.clone(), adjusted_vs, s.team_items.clone())
+        (old, build, s.auto_apply, s.summoner_id, s.build_alternatives.clone(), adjusted_vs, s.team_items.clone())
     };
 
     if !auto_apply {
         return;
     }
+    let _writing = WRITING.lock().await;
+    let build = current_build(state, base.champion_id).await.unwrap_or(build);
     let runes_changed = old.as_ref().and_then(|b| b.runes.as_ref()).map(|r| &r.selected_perk_ids)
         != build.runes.as_ref().map(|r| &r.selected_perk_ids);
     let items_changed = old.as_ref().map(|b| (&b.starter_items, &b.boots, &b.core_items))
@@ -955,6 +983,8 @@ async fn poll_loop(
                 s.build = None;
                 s.build_alternatives = None;
                 s.team_items = None;
+                s.suggested_build = None;
+                s.build_picks = Default::default();
                 s.matchup = None;
                 s.counters.clear();
                 s.draft = None;
@@ -1085,6 +1115,8 @@ async fn poll_loop(
                     s.build = None;
                     s.build_alternatives = None;
                     s.team_items = None;
+                    s.suggested_build = None;
+                    s.build_picks = Default::default();
                     s.matchup = None;
                     s.counters.clear();
                     let _ = app_handle.emit("app-state-changed", s.clone());
@@ -1175,6 +1207,8 @@ async fn poll_loop(
                     s.build = None;
                 s.build_alternatives = None;
                 s.team_items = None;
+                s.suggested_build = None;
+                s.build_picks = Default::default();
                 s.matchup = None;
                 s.counters.clear();
                     let _ = app_handle.emit("app-state-changed", s.clone());
@@ -1200,9 +1234,9 @@ async fn poll_loop(
                         matchup_key = None;
                         let (build, alts, team) = {
                             let mut s = state.lock().await;
-                            s.build = Some(result.build);
+                            s.suggested_build = Some(result.build);
                             s.build_alternatives = Some(result.alternatives);
-                            orient_build_spells(&mut s);
+                            combine_build(&mut s);
                             // Store counters with string keys for JSON serialization
                             s.counters = result.counters.iter()
                                 .map(|(k, v)| (k.to_string(), *v))
@@ -1212,6 +1246,8 @@ async fn poll_loop(
                         };
 
                         if auto_apply {
+                            let _writing = WRITING.lock().await;
+                            let build = current_build(&state, champion_id).await.unwrap_or(build);
                             if let Some(ref runes) = build.runes {
                                 let name = rune_page_name(&creds, Some(champion_id), None).await;
                                 if let Err(e) = lcu::apply_runes(&creds, runes, &name).await {
@@ -1393,6 +1429,8 @@ async fn poll_loop(
                         s.build = None;
                         s.build_alternatives = None;
                         s.team_items = None;
+                        s.suggested_build = None;
+                        s.build_picks = Default::default();
                         s.matchup = None;
                         s.counters.clear();
                         s.draft = None;
@@ -1580,6 +1618,8 @@ async fn poll_loop(
                         s.build = None;
                 s.build_alternatives = None;
                 s.team_items = None;
+                s.suggested_build = None;
+                s.build_picks = Default::default();
                 s.matchup = None;
                 s.counters.clear();
                         s.draft = None;
@@ -1644,6 +1684,8 @@ async fn poll_loop(
                 s.build = None;
                 s.build_alternatives = None;
                 s.team_items = None;
+                s.suggested_build = None;
+                s.build_picks = Default::default();
                 s.matchup = None;
                 s.counters.clear();
                 s.draft = None;
@@ -1683,6 +1725,7 @@ async fn poll_loop(
 #[tauri::command]
 async fn apply_build_now(state: tauri::State<'_, SharedState>) -> Result<(), String> {
     let creds = lcu::read_lockfile().ok_or("League client not found")?;
+    let _writing = WRITING.lock().await;
     let (build, alts, team, summoner_id, champion_id, opponent_id) = {
         let s = state.lock().await;
         let build = s.build.clone().ok_or("No build available")?;
@@ -1702,67 +1745,62 @@ async fn apply_build_now(state: tauri::State<'_, SharedState>) -> Result<(), Str
     Ok(())
 }
 
+/// The player clicked an option in champion select: put it in the build and in
+/// the client, also with auto-apply off. `index` is a place in
+/// `build_alternatives`; without one it goes back to the suggested option.
 #[tauri::command]
 async fn select_build_option(
     category: String,
-    index: usize,
+    index: Option<usize>,
     state: tauri::State<'_, SharedState>,
     app_handle: tauri::AppHandle,
 ) -> Result<(), String> {
-    let mut s = state.lock().await;
+    use build_picks::Part;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    // Newest click per part: only that one is written.
+    static LATEST: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
 
-    // Clone what we need from alternatives before mutating build
-    let alts = s.build_alternatives.clone().ok_or("No alternatives available")?;
+    let (part, ticket) = {
+        let mut s = state.lock().await;
+        let alts = s.build_alternatives.clone().ok_or("The options are gone")?;
+        let part = s.build_picks.pick(&category, index, &alts)?;
+        combine_build(&mut s);
+        let _ = app_handle.emit("app-state-changed", s.clone());
+        (part, LATEST[part as usize].fetch_add(1, Ordering::SeqCst) + 1)
+    };
 
-    let build = s.build.as_mut().ok_or("No build available")?;
-    match category.as_str() {
-        "runes" => {
-            let opt = alts.runes.get(index).ok_or("Invalid rune index")?;
-            build.runes = Some(opt.build.clone());
-        }
-        "spells" => {
-            let opt = alts.summoner_spells.get(index).ok_or("Invalid spell index")?;
-            build.summoner_spells = Some(opt.ids);
-        }
-        "items" => {
-            let opt = alts.core_items.get(index).ok_or("Invalid item index")?;
-            build.core_items = opt.ids.clone();
-        }
-        _ => return Err("Unknown category".to_string()),
+    let creds = lcu::read_lockfile().ok_or("League client not found")?;
+    let _writing = WRITING.lock().await;
+    if LATEST[part as usize].load(Ordering::SeqCst) != ticket {
+        return Ok(());
     }
-
-    let _ = app_handle.emit("app-state-changed", s.clone());
-
-    // Re-apply if auto_apply
-    if s.auto_apply {
-        let creds = lcu::read_lockfile().ok_or("League client not found")?;
-        let build = s.build.clone().unwrap();
-        let summoner_id = s.summoner_id;
-        let champion_id = s.champion_id;
-        let alts = s.build_alternatives.clone();
-        let team = s.team_items.clone();
-        let opponent = s.matchup.as_ref().map(|m| m.opponent_id);
-        drop(s);
-
-        if let Some(ref runes) = build.runes {
-            if category == "runes" {
+    let (build, alts, team, summoner_id, champion_id, opponent) = {
+        let s = state.lock().await;
+        let build = s.build.clone().ok_or("Champion select is over")?;
+        (build, s.build_alternatives.clone(), s.team_items.clone(), s.summoner_id, s.champion_id, s.matchup.as_ref().map(|m| m.opponent_id))
+    };
+    let done = match part {
+        Part::Runes => match &build.runes {
+            Some(runes) => {
                 let name = rune_page_name(&creds, champion_id, opponent).await;
-                let _ = lcu::apply_runes(&creds, runes, &name).await;
+                lcu::apply_runes(&creds, runes, &name).await
             }
-        }
-        if let Some([s1, s2]) = build.summoner_spells {
-            if category == "spells" {
-                let _ = lcu::apply_summoner_spells(&creds, s1, s2).await;
-            }
-        }
-        if category == "items" {
-            if let (Some(sid), Some(cid)) = (summoner_id, champion_id) {
-                let _ = lcu::apply_item_set(&creds, sid, cid, &build, alts.as_ref(), team.as_ref()).await;
-            }
-        }
+            None => Ok(()),
+        },
+        Part::Spells => match build.summoner_spells {
+            Some([d, f]) => lcu::apply_summoner_spells(&creds, d, f).await,
+            None => Ok(()),
+        },
+        Part::ItemSet => match (summoner_id, champion_id) {
+            (Some(sid), Some(cid)) => lcu::apply_item_set(&creds, sid, cid, &build, alts.as_ref(), team.as_ref()).await,
+            _ => Err("The client has not said who you are yet".to_string()),
+        },
+    };
+    match &done {
+        Ok(()) => log::info!("Chosen in champion select: {} {:?}", category, index),
+        Err(e) => log::warn!("Could not put the chosen {} in the client: {}", category, e),
     }
-
-    Ok(())
+    done
 }
 
 #[tauri::command]
@@ -2187,6 +2225,8 @@ async fn set_team_items(
     };
     let (Some(sid), Some(cid), Some(build)) = (summoner_id, champion_id, build) else { return Ok(()) };
     let creds = lcu::read_lockfile().ok_or("League client not found")?;
+    let _writing = WRITING.lock().await;
+    let build = current_build(&state, cid).await.unwrap_or(build);
     lcu::apply_item_set(&creds, sid, cid, &build, alts.as_ref(), team.as_ref()).await
 }
 

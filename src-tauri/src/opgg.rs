@@ -273,6 +273,8 @@ pub async fn fetch_champion_data(
             .collect(),
     });
 
+    let skills = skill_options(&data.data);
+
     let summoner_spells = data.data.summoner_spells.first()
         .and_then(|s| if s.ids.len() >= 2 { Some([s.ids[0], s.ids[1]]) } else { None });
 
@@ -282,8 +284,8 @@ pub async fn fetch_champion_data(
         starter_items: data.data.starter_items.first().map(|s| s.ids.clone()).unwrap_or_default(),
         core_items: data.data.core_items.first().map(|c| c.ids.clone()).unwrap_or_default(),
         boots: data.data.boots.first().map(|b| b.ids.clone()).unwrap_or_default(),
-        skill_order: data.data.skill_masteries.first().map(|s| s.ids.clone()).unwrap_or_default(),
-        skill_levels: data.data.skills.first().map(|s| s.order.clone()).unwrap_or_default(),
+        skill_order: skills.first().map(|s| s.priority.clone()).unwrap_or_default(),
+        skill_levels: skills.first().map(|s| s.levels.clone()).unwrap_or_default(),
     };
 
     // Counters
@@ -308,6 +310,7 @@ pub async fn fetch_champion_data(
             },
             win_rate: if r.play > 0 { r.win as f64 / r.play as f64 } else { 0.0 },
             pick_rate: r.pick_rate,
+            games: r.play,
         }
     }).collect();
 
@@ -317,6 +320,7 @@ pub async fn fetch_champion_data(
             ids: [s.ids[0], s.ids[1]],
             win_rate: if s.play > 0 { s.win as f64 / s.play as f64 } else { 0.0 },
             pick_rate: s.pick_rate,
+            games: s.play,
         }).collect();
 
     let item_alts: Vec<ItemOption> = data.data.core_items.iter().take(3).map(|c| {
@@ -357,6 +361,7 @@ pub async fn fetch_champion_data(
         core_items: item_alts,
         starter_items: starter_alts,
         boots: boots_alts,
+        skills,
         item_pool,
     };
 
@@ -368,6 +373,38 @@ pub async fn fetch_champion_data(
     info!("Champion data fetched: {} counters, {} rune options", counters.len(), alternatives.runes.len());
 
     Ok(ChampionFetchResult { build, counters, counter_games, alternatives, profile })
+}
+
+/// Q, W and E in the order a level-by-level order maxes them. "Q-R" style
+/// entries (evolutions) count for the ability that is levelled.
+fn max_order(levels: &[String]) -> Vec<String> {
+    let mut basics: Vec<(usize, usize, &str)> = ["Q", "W", "E"].into_iter().filter_map(|k| {
+        let at: Vec<usize> = levels.iter().enumerate()
+            .filter(|(_, l)| l.split('-').next() == Some(k)).map(|(i, _)| i).collect();
+        at.last().map(|&last| (at.len(), last, k))
+    }).collect();
+    // More points first; as many points, the one that got there first.
+    basics.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    basics.into_iter().map(|(_, _, k)| k.to_string()).collect()
+}
+
+/// The three most played skill priorities, each with the most played
+/// level-by-level order that follows it.
+fn skill_options(d: &OpggChampionData) -> Vec<SkillOption> {
+    let rate = |win: i64, play: i64| if play > 0 { win as f64 / play as f64 } else { 0.0 };
+    if d.skill_masteries.is_empty() {
+        return d.skills.iter().take(3).map(|s| SkillOption {
+            priority: max_order(&s.order), levels: s.order.clone(), win_rate: rate(s.win, s.play), pick_rate: s.pick_rate, games: s.play,
+        }).collect();
+    }
+    d.skill_masteries.iter().take(3).enumerate().map(|(i, m)| SkillOption {
+        priority: m.ids.clone(),
+        levels: d.skills.iter().find(|s| max_order(&s.order) == m.ids)
+            // Some kits do not level like that (Udyr): keep the most played.
+            .or(if i == 0 { d.skills.first() } else { None })
+            .map(|s| s.order.clone()).unwrap_or_default(),
+        win_rate: rate(m.win, m.play), pick_rate: m.pick_rate, games: m.play,
+    }).collect()
 }
 
 // --- Matchup adjustment ---
@@ -795,6 +832,30 @@ pub async fn fetch_aram_win_rates(
         }
     }
     Ok(rates)
+}
+
+#[cfg(test)]
+mod skill_option_tests {
+    use super::*;
+
+    #[test]
+    fn each_priority_gets_a_matching_order() {
+        let d: OpggChampionData = serde_json::from_value(serde_json::json!({
+            "skill_masteries": [
+                {"ids": ["E", "Q", "W"], "play": 300, "win": 160, "pick_rate": 0.7},
+                {"ids": ["Q", "E", "W"], "play": 100, "win": 48, "pick_rate": 0.2},
+                {"ids": ["W", "Q", "E"], "play": 9, "win": 4, "pick_rate": 0.02}],
+            "skills": [
+                // The most played single order belongs to the second priority.
+                {"order": ["Q","E","W","Q","Q","R","Q","E","Q","E","R","E","E","W","W"], "play": 90, "win": 44, "pick_rate": 0.2},
+                {"order": ["E","Q","W","E","E","R-E","E","Q","E","Q","R","Q","Q","W","W"], "play": 80, "win": 41, "pick_rate": 0.18}]
+        })).unwrap();
+        let o = skill_options(&d);
+        assert_eq!(o.len(), 3);
+        assert_eq!((o[0].levels[0].as_str(), o[0].games), ("E", 300));
+        assert_eq!(o[1].levels[0], "Q");
+        assert!(o[2].levels.is_empty());
+    }
 }
 
 #[cfg(test)]

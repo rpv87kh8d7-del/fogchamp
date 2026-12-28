@@ -133,6 +133,11 @@ pub struct AppState {
     /// Items against the enemy team for the item set; reset when the
     /// champion changes.
     pub team_items: Option<TeamItems>,
+    /// The build the app suggests; `build` is that with the player's choices.
+    #[serde(default)]
+    pub suggested_build: Option<ChampionBuild>,
+    #[serde(skip)]
+    pub build_picks: crate::build_picks::BuildPicks,
     /// Overlay size (1.0 = 100 %) and card background opacity.
     pub overlay_scale: f64,
     pub overlay_opacity: f64,
@@ -338,6 +343,8 @@ impl Default for AppState {
             goal_history: vec![],
             mistake_history: vec![],
             team_items: None,
+            suggested_build: None,
+            build_picks: Default::default(),
             overlay_scale: 1.0,
             overlay_opacity: 0.9,
         }
@@ -605,6 +612,9 @@ pub struct BuildAlternatives {
     pub core_items: Vec<ItemOption>,
     pub starter_items: Vec<ItemOption>,
     pub boots: Vec<ItemOption>,
+    /// Skill orders, by what is maxed first.
+    #[serde(default)]
+    pub skills: Vec<SkillOption>,
     /// Items this champion actually builds (finished items + every boot) with
     /// their pick rate, so situational advice only names items it buys.
     #[serde(default)]
@@ -649,6 +659,7 @@ pub struct RuneOption {
     pub build: RuneBuild,
     pub win_rate: f64,
     pub pick_rate: f64,
+    pub games: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -656,6 +667,18 @@ pub struct SpellOption {
     pub ids: [i64; 2],
     pub win_rate: f64,
     pub pick_rate: f64,
+    pub games: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SkillOption {
+    /// Basic abilities in the order they are maxed.
+    pub priority: Vec<String>,
+    /// The most played level-by-level order with that priority; may be empty.
+    pub levels: Vec<String>,
+    pub win_rate: f64,
+    pub pick_rate: f64,
+    pub games: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

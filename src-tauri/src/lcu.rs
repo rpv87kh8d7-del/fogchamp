@@ -2932,6 +2932,7 @@ mod item_set_tests {
             ],
             starter_items: vec![opt(&[1055, 2003], 0.50, 0.9)],
             boots: vec![opt(&[3006], 0.52, 0.8), opt(&[3047], 0.51, 0.1)],
+            skills: vec![],
             item_pool: vec![
                 PoolItem { id: 3031, pick_rate: 0.9, boot: false },   // core: excluded
                 PoolItem { id: 3006, pick_rate: 0.8, boot: true },    // boot: excluded

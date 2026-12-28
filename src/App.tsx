@@ -1,5 +1,5 @@
 import { PickAdvisor, type PickAdvice } from "./PickAdvisor";
-import { Fragment, useEffect, useLayoutEffect, useState, useRef, useMemo } from "react";
+import { type ReactNode, Fragment, useEffect, useLayoutEffect, useState, useRef, useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { parseItemStats, emptyItemStats, type ItemStats } from "./itemStats";
 import { Toggle, Segmented, Select, GearIcon, useDismiss, SectionLabel, Badge, CheckIcon, WarnIcon } from "./ui";
@@ -283,12 +283,23 @@ interface RuneOption {
   build: RuneBuild;
   win_rate: number;
   pick_rate: number;
+  games: number;
 }
 
 interface SpellOption {
   ids: [number, number];
   win_rate: number;
   pick_rate: number;
+  games: number;
+}
+
+/** A skill order: what is maxed first, and the levels one by one. */
+interface SkillOption {
+  priority: string[];
+  levels: string[];
+  win_rate: number;
+  pick_rate: number;
+  games: number;
 }
 
 interface ItemOption {
@@ -304,6 +315,7 @@ interface BuildAlternatives {
   core_items: ItemOption[];
   starter_items: ItemOption[];
   boots: ItemOption[];
+  skills?: SkillOption[];
   item_pool?: PoolItem[];
 }
 
@@ -340,6 +352,8 @@ interface AppState {
   assigned_position: string | null;
   build: ChampionBuild | null;
   build_alternatives: BuildAlternatives | null;
+  /** The app's own suggestion; `build` has the player's choices in it. */
+  suggested_build?: ChampionBuild | null;
   counters: Record<string, number>;
   draft: DraftState | null;
   ranked: RankedInfo | null;
@@ -1985,7 +1999,8 @@ function ItemIcon({ id, size = 32, className }: { id: number; size?: number; cla
   );
 }
 
-function SkillPanel({ priority, levels, championId }: { priority: string[]; levels: string[]; championId: number | null }) {
+/** The abilities as coloured letters with their tooltips. */
+function useSkillPips(championId: number | null) {
   const [spells, setSpells] = useState<SpellData[]>([]);
 
   useEffect(() => {
@@ -2032,35 +2047,33 @@ function SkillPanel({ priority, levels, championId }: { priority: string[]; leve
     );
   }
 
-  return (
-    <div className="csel-group csel-skills">
-      <span className="csel-sub">Skills</span>
-      <div className="csel-prio">
-        {priority.map((slot, i) => (
-          <Fragment key={i}>
-            {i > 0 && <span className="csel-chev">›</span>}
-            {pip(slot, "csel-key")}
-          </Fragment>
-        ))}
-      </div>
-      {levels.length > 0 && (
-        <div className="csel-levels" style={{ gridTemplateColumns: `repeat(${levels.length}, minmax(0, 1fr))` }}>
-          {levels.map((token, i) => {
-            // Champions with evolutions report the combined choice, e.g. "R-Q"
-            // = level R and evolve Q.
-            const [slot, evolve] = token.split("-");
-            return (
-              <div key={i} className="csel-level">
-                <small>{i + 1}</small>
-                {pip(slot, "csel-key-sm", evolve)}
-                {evolve && <span className="skill-evolve">{evolve}</span>}
-              </div>
-            );
-          })}
-        </div>
-      )}
+  const priority = (keys: string[]) => (
+    <span className="csel-prio">
+      {keys.map((slot, i) => (
+        <Fragment key={i}>
+          {i > 0 && <span className="csel-chev">›</span>}
+          {pip(slot, "csel-key")}
+        </Fragment>
+      ))}
+    </span>
+  );
+  const levels = (tokens: string[]) => (
+    <div className="csel-levels" style={{ gridTemplateColumns: `repeat(${tokens.length}, minmax(0, 1fr))` }}>
+      {tokens.map((token, i) => {
+        // Champions with evolutions report the combined choice, e.g. "R-Q"
+        // = level R and evolve Q.
+        const [slot, evolve] = token.split("-");
+        return (
+          <div key={i} className="csel-level">
+            <small>{i + 1}</small>
+            {pip(slot, "csel-key-sm", evolve)}
+            {evolve && <span className="skill-evolve">{evolve}</span>}
+          </div>
+        );
+      })}
     </div>
   );
+  return { priority, levels };
 }
 
 function BuildSequencePanel({ slots, currentGold, alternatives, currentCoreIds }: {
@@ -2870,7 +2883,7 @@ function App() {
                 )}
 
                 {hasBuild && (
-                  <BuildCard build={state.build!} alternatives={state.build_alternatives} matchup={state.matchup}
+                  <BuildCard build={state.build!} suggested={state.suggested_build ?? state.build!} alternatives={state.build_alternatives} matchup={state.matchup}
                     championId={state.champion_id} runesLoaded={runesLoaded} />
                 )}
               </>
@@ -6282,72 +6295,7 @@ function formatNumber(n: number): string {
   return n.toString();
 }
 
-// --- Alt Tabs ---
-
-function sameIds(a: number[], b: number[]): boolean {
-  return a.length === b.length && a.every((id, i) => id === b[i]);
-}
-
-// OP.GG's top options with the one actually in the build highlighted. When the
-// build holds something that is not among them (a matchup swap), it is shown
-// first, tagged, since the general pick/win rates do not describe it.
-function ItemStat({ option }: { option: ItemOption }) {
-  return (
-    <span className="csel-stat">
-      <span className="csel-pr">{(option.pick_rate * 100).toFixed(0)}%</span>
-      <span className={`csel-wr ${option.win_rate >= 0.52 ? "lg-wr-good" : option.win_rate < 0.48 ? "lg-wr-bad" : ""}`}>
-        {(option.win_rate * 100).toFixed(1)}%
-      </span>
-    </span>
-  );
-}
-
-// One item slot of the build: what was applied, then the other options as
-// compact chips. Core chips are buttons that apply that build instead.
-function ItemChoice({ options, current, limit, sequence = false, onSelect }: {
-  options: ItemOption[];
-  current: number[];
-  limit: number;
-  sequence?: boolean;
-  onSelect?: (index: number) => void;
-}) {
-  const shown = options.slice(0, limit);
-  let activeIdx = shown.findIndex(o => sameIds(o.ids, current));
-  if (current.length === 0 && shown.length > 0) activeIdx = 0;
-  const chosenIds = current.length > 0 ? current : shown[0]?.ids ?? [];
-  if (chosenIds.length === 0) return null;
-  const icons = (ids: number[], size: number, chevrons: boolean) => (
-    <div className="csel-item-icons">
-      {ids.map((id, i) => (
-        <Fragment key={`${id}-${i}`}>
-          <ItemIcon id={id} size={size} />
-          {chevrons && i < ids.length - 1 && <span className="csel-chev">›</span>}
-        </Fragment>
-      ))}
-    </div>
-  );
-  return (
-    <>
-      <div className="csel-pick">
-        {icons(chosenIds, 28, sequence)}
-        {activeIdx >= 0
-          ? <ItemStat option={shown[activeIdx]} />
-          : shown.length > 0 && <span className="csel-matchup-tag" title="Adjusted for your lane opponent">matchup</span>}
-      </div>
-      {shown.length > (activeIdx >= 0 ? 1 : 0) && (
-        <div className="csel-alts">
-          {shown.map((opt, oi) => {
-            if (oi === activeIdx) return null;
-            const body = <>{icons(opt.ids, 20, false)}<ItemStat option={opt} /></>;
-            return onSelect
-              ? <button key={oi} type="button" className="csel-alt csel-alt-btn" onClick={() => onSelect(oi)} title="Apply this build">{body}</button>
-              : <div key={oi} className="csel-alt">{body}</div>;
-          })}
-        </div>
-      )}
-    </>
-  );
-}
+// --- Build options in champion select ---
 
 const MATCHUP_CATEGORY_LABELS: Record<MatchupChange["category"], string> = {
   boots: "Boots", starter: "Start", keystone: "Keystone", core: "Core",
@@ -6380,167 +6328,158 @@ function MatchupNote({ matchup }: { matchup: MatchupAdjustment }) {
   );
 }
 
-function AltTabs({ options, category, currentIds, currentBuild }: {
-  options: { win_rate: number; pick_rate: number }[];
-  category: string;
-  currentIds?: number[] | [number, number];
-  currentBuild?: RuneBuild;
+/** Games as played by others with this option: 85, 3.3k, 35k. */
+const shortCount = (n: number) => n < 1000 ? `${n}` : `${(n / 1000).toFixed(n < 9950 ? 1 : 0)}k`;
+
+/** Under this many games a win rate is mostly luck, so it gets no colour. */
+const FEW_GAMES = 100;
+
+type BuildCategory = "runes" | "core" | "spells" | "starter" | "boots" | "skills";
+interface BuildChoice {
+  /** Place in the alternatives; null is the app's own suggestion. */
+  index: number | null;
+  body: ReactNode;
+  name: string;
+  stats: { win_rate: number; pick_rate: number; games: number } | null;
+  on: boolean;
+}
+
+/** One part of the build with the options for it. A click puts one in the client. */
+function BuildOptions({ label, category, choices, opponent, writing, onPick, extra }: {
+  label: string; category: BuildCategory; choices: BuildChoice[]; opponent: string;
+  writing: { category: BuildCategory; index: number | null; done: boolean } | null;
+  onPick: (category: BuildCategory, index: number | null) => void;
+  extra?: ReactNode;
 }) {
-  // Determine active index by matching current build against options
-  let activeIndex = 0;
-  if (category === "runes" && currentBuild) {
-    const opts = options as RuneOption[];
-    activeIndex = opts.findIndex(o =>
-      o.build.primary_style_id === currentBuild.primary_style_id &&
-      o.build.sub_style_id === currentBuild.sub_style_id
-    );
-    if (activeIndex < 0) activeIndex = 0;
-  } else if (category === "spells" && currentIds) {
-    const opts = options as SpellOption[];
-    activeIndex = opts.findIndex(o => o.ids[0] === currentIds[0] && o.ids[1] === currentIds[1]);
-    if (activeIndex < 0) activeIndex = 0;
-  } else if (category === "items" && currentIds) {
-    const opts = options as ItemOption[];
-    activeIndex = opts.findIndex(o => JSON.stringify(o.ids) === JSON.stringify(currentIds));
-    if (activeIndex < 0) activeIndex = 0;
-  }
-
-  // Tag each option by style: most popular, best WR, alt
-  const popularIdx = options.reduce((maxI, o, i, arr) =>
-    o.pick_rate > arr[maxI].pick_rate ? i : maxI, 0);
-  const bestWrIdx = options.reduce((maxI, o, i, arr) =>
-    o.win_rate > arr[maxI].win_rate ? i : maxI, 0);
-
-  function styleLabel(i: number): string | null {
-    if (options.length < 2) return null;
-    if (i === popularIdx) return "Popular";
-    if (i === bestWrIdx) return "Best WR";
-    return null;
-  }
-
+  if (choices.length === 0) return null;
   return (
-    <div className="alt-tabs">
-      {options.map((opt, i) => {
-        const label = styleLabel(i);
-        return (
-          <button
-            key={i}
-            className={`alt-tab ${i === activeIndex ? "alt-tab-active" : ""}`}
-            onClick={() => invoke("select_build_option", { category, index: i })}
-            title={label ? `${label} — ${(opt.win_rate * 100).toFixed(1)}% WR / ${(opt.pick_rate * 100).toFixed(1)}% pick` : `${(opt.win_rate * 100).toFixed(1)}% WR / ${(opt.pick_rate * 100).toFixed(1)}% pick`}
-          >
-            <span className="alt-tab-wr">{(opt.win_rate * 100).toFixed(1)}%</span>
-            {label && <span className="alt-tab-style">{label}</span>}
-          </button>
-        );
-      })}
+    <div className={`csel-opts csel-opts-${category}`} role="group" aria-label={label}>
+      <div className="csel-opts-head">
+        <span className="csel-sub">{label}</span>
+        {extra ?? <><span>Win</span><span>Games</span><span>Pick</span></>}
+      </div>
+      <div className="csel-opts-list">
+        {choices.map(c => {
+          const mine = writing?.category === category && writing.index === c.index ? writing : null;
+          const few = !!c.stats && c.stats.games < FEW_GAMES;
+          return (
+            <button key={c.index ?? "own"} type="button" className={`csel-opt ${c.on ? "is-on" : ""}`} aria-pressed={c.on}
+              aria-label={`${label}: ${c.name}`} onClick={() => onPick(category, c.index)}>
+              <span className="csel-opt-body">{c.body}</span>
+              {mine && (mine.done
+                ? <svg className="csel-opt-done" width="13" height="13" viewBox="0 0 24 24" role="img" aria-label="In the client"><path d="M5 12l4 4 10-10" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                : <span className="applied-spin" role="img" aria-label="Updating the client" />)}
+              {c.stats ? <>
+                <span className={`csel-opt-win ${few ? "is-few" : c.stats.win_rate >= 0.52 ? "lg-wr-good" : c.stats.win_rate < 0.48 ? "lg-wr-bad" : ""}`}
+                  title={few ? `Only ${c.stats.games} games, so this win rate says little` : undefined}>{(c.stats.win_rate * 100).toFixed(1)}%</span>
+                <span title={`${c.stats.games.toLocaleString()} games`}>{shortCount(c.stats.games)}</span>
+                <span>{c.stats.pick_rate >= 0.01 || c.stats.pick_rate === 0 ? (c.stats.pick_rate * 100).toFixed(0) : "<1"}%</span>
+              </> : <span className="csel-matchup-tag" title="What players build against your lane opponent">vs {opponent}</span>}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
 
-// --- Rune Display ---
-
-function RuneDisplay({ runes }: { runes: RuneBuild }) {
-  const primaryPerks = runes.selected_perk_ids.slice(0, 4);
-  const secondaryPerks = runes.selected_perk_ids.slice(4, 6);
-  const statShards = runes.selected_perk_ids.slice(6, 9);
-
+function RuneRow({ runes }: { runes: RuneBuild }) {
+  const ids = runes.selected_perk_ids;
   return (
-    <div className="csel-row csel-runes">
-      {primaryPerks.map((id, i) => (
-        <span key={id} className={i === 0 ? "csel-keystone" : "csel-rune"}>
-          <RuneIcon id={id} size={i === 0 ? 30 : 24} />
-        </span>
+    <>
+      {ids.slice(0, 6).map((id, i) => (
+        <Fragment key={id}>
+          {i === 4 && <span className="csel-vsep" />}
+          <span className={i === 0 ? "csel-keystone" : "csel-rune"}><RuneIcon id={id} size={i === 0 ? 22 : 20} /></span>
+        </Fragment>
       ))}
-      <span className="csel-vsep" />
-      {secondaryPerks.map(id => (
-        <span key={id} className="csel-rune"><RuneIcon id={id} size={24} /></span>
-      ))}
-      {statShards.length > 0 && <span className="csel-vsep" />}
-      {statShards.map((id, i) => {
+      {ids.length > 6 && <span className="csel-vsep" />}
+      {ids.slice(6, 9).map((id, i) => {
         const shard = STAT_SHARDS[id];
-        return shard
-          ? <img key={`${id}-${i}`} className="csel-shard" src={`${SHARD_ICON_BASE}${shard.icon}`} alt={shard.name} title={shard.name} />
-          : <span key={`${id}-${i}`} className="rune-id">{id}</span>;
+        return shard && <img key={`${id}-${i}`} className="csel-shard" src={`${SHARD_ICON_BASE}${shard.icon}`} alt={shard.name} title={shard.name} />;
       })}
-    </div>
+    </>
   );
 }
 
-function BuildCard({ build, alternatives, matchup, championId, runesLoaded }: {
+function BuildCard({ build, suggested, alternatives, matchup, championId, runesLoaded }: {
   build: ChampionBuild;
+  /** What the app suggests, without the player's own choices. */
+  suggested: ChampionBuild;
   alternatives: BuildAlternatives | null;
   matchup: MatchupAdjustment | null;
   championId: number | null;
   runesLoaded: boolean;
 }) {
-  const hasStart = build.starter_items.length > 0 || (alternatives?.starter_items.length ?? 0) > 0;
-  const hasBoots = build.boots.length > 0 || (alternatives?.boots.length ?? 0) > 0;
-  const hasCore = build.core_items.length > 0 || (alternatives?.core_items.length ?? 0) > 0;
+  const skills = useSkillPips(championId);
+  const opponent = useChampionName(matchup?.opponent_id ?? 0)?.name ?? "your opponent";
+  const [writing, setWriting] = useState<{ category: BuildCategory; index: number | null; done: boolean } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const click = useRef(0);
+  const pick = async (category: BuildCategory, index: number | null) => {
+    const mine = ++click.current;
+    setError(null);
+    setWriting({ category, index, done: false });
+    try {
+      await invoke("select_build_option", { category, index });
+      if (mine === click.current) setWriting({ category, index, done: true });
+    } catch (e) {
+      if (mine !== click.current) return;
+      setWriting(null);
+      setError(String(e));
+    }
+  };
+  useEffect(() => {
+    if (!writing?.done) return;
+    const t = setTimeout(() => setWriting(null), 2500);
+    return () => clearTimeout(t);
+  }, [writing]);
+
+  /** OP.GG's options, after the suggestion when that is not one of them. */
+  function choices<O extends { win_rate: number; pick_rate: number; games: number }, V>(
+    options: O[] | undefined, value: (o: O) => V, now: V | null, own: V | null, body: (v: V) => ReactNode, name: (v: V) => string,
+  ): BuildChoice[] {
+    const same = (a: V | null, b: V | null) => JSON.stringify(a) === JSON.stringify(b);
+    const list: BuildChoice[] = (options ?? []).map((o, index) =>
+      ({ index, body: body(value(o)), name: name(value(o)), stats: o, on: same(value(o), now) }));
+    const empty = own === null || (Array.isArray(own) && own.length === 0);
+    if (!empty && !(options ?? []).some(o => same(value(o), own)))
+      list.unshift({ index: null, body: body(own), name: name(own), stats: null, on: same(own, now) });
+    return list;
+  }
+  const items = (size: number, chevrons = false) => (ids: number[]) => ids.map((id, i) => (
+    <Fragment key={`${id}-${i}`}>
+      <ItemIcon id={id} size={size} />
+      {chevrons && i < ids.length - 1 && <span className="csel-chev">›</span>}
+    </Fragment>
+  ));
+  const itemNames = (ids: number[]) => ids.map(id => getItemData(id)?.name ?? `item ${id}`).join(", ");
+  const shared = { opponent, writing, onPick: pick };
+
   return (
-    <section className="csel-card">
-      <h3 className="q-label">Build</h3>
-      <div className="csel-build-top">
-        {build.summoner_spells && (
-          <div className="csel-group">
-            <div className="csel-group-head">
-              <span className="csel-sub">Spells</span>
-              {alternatives && alternatives.summoner_spells.length > 1 && (
-                <AltTabs options={alternatives.summoner_spells} category="spells" currentIds={build.summoner_spells} />
-              )}
-            </div>
-            <div className="csel-row">
-              {build.summoner_spells.map(id => (
-                <img key={id} className="csel-spell" src={spellIconUrl(id)} alt={SPELL_NAMES[id]} title={SPELL_NAMES[id]} />
-              ))}
-            </div>
-          </div>
-        )}
-        {build.skill_order.length > 0 && (
-          <SkillPanel priority={build.skill_order} levels={build.skill_levels} championId={championId} />
-        )}
-        {build.runes && runesLoaded && (
-          <div className="csel-group">
-            <div className="csel-group-head">
-              <span className="csel-sub">Runes</span>
-              {alternatives && alternatives.runes.length > 1 && (
-                <AltTabs options={alternatives.runes} category="runes" currentBuild={build.runes} />
-              )}
-            </div>
-            <RuneDisplay runes={build.runes} />
-          </div>
-        )}
+    <section className="csel-card csel-build" aria-label="Build">
+      <div className="csel-build-row">
+        {runesLoaded && <BuildOptions label="Runes" category="runes" {...shared}
+          choices={choices(alternatives?.runes, o => o.build, build.runes, suggested.runes,
+            r => <RuneRow runes={r} />, r => runeCache?.get(r.selected_perk_ids[0])?.name ?? "rune page")} />}
+        <BuildOptions label="Core items" category="core" {...shared}
+          choices={choices(alternatives?.core_items, o => o.ids, build.core_items, suggested.core_items, items(24, true), itemNames)} />
       </div>
-
-      {(hasStart || hasBoots || hasCore) && (
-        <div className="csel-items">
-          {hasStart && (
-            <div className="csel-group">
-              <span className="csel-sub">Start</span>
-              <ItemChoice options={alternatives?.starter_items ?? []} current={build.starter_items} limit={2} />
-            </div>
-          )}
-          {hasBoots && (
-            <div className="csel-group">
-              <span className="csel-sub">Boots</span>
-              <ItemChoice options={alternatives?.boots ?? []} current={build.boots} limit={2} />
-            </div>
-          )}
-          {hasCore && (
-            <div className="csel-group">
-              <span className="csel-sub">Core</span>
-              <ItemChoice
-                options={alternatives?.core_items ?? []}
-                current={build.core_items}
-                limit={3}
-                sequence
-                onSelect={oi => invoke("select_build_option", { category: "items", index: oi })}
-              />
-            </div>
-          )}
-        </div>
-      )}
-
+      <div className="csel-build-row">
+        <BuildOptions label="Spells" category="spells" {...shared}
+          choices={choices<SpellOption, number[]>(alternatives?.summoner_spells, o => o.ids, build.summoner_spells, suggested.summoner_spells,
+            ids => ids.map(id => <img key={id} className="csel-spell" src={spellIconUrl(id)} alt={SPELL_NAMES[id]} title={SPELL_NAMES[id]} />),
+            ids => ids.map(id => SPELL_NAMES[id]).join(", "))} />
+        <BuildOptions label="Start" category="starter" {...shared}
+          choices={choices(alternatives?.starter_items, o => o.ids, build.starter_items, suggested.starter_items, items(22), itemNames)} />
+        <BuildOptions label="Boots" category="boots" {...shared}
+          choices={choices(alternatives?.boots, o => o.ids, build.boots, suggested.boots, items(22), itemNames)} />
+      </div>
+      <div className="csel-build-row">
+        <BuildOptions label="Skill order" category="skills" {...shared} extra={build.skill_levels.length > 0 ? skills.levels(build.skill_levels) : <></>}
+          choices={choices(alternatives?.skills, o => o.priority, build.skill_order, suggested.skill_order, skills.priority, k => k.join(", then "))} />
+      </div>
+      {error && <p className="csel-build-error" role="alert">The client was not updated. {error}</p>}
       {matchup && <MatchupNote matchup={matchup} />}
     </section>
   );

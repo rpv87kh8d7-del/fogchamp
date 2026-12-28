@@ -417,17 +417,6 @@
 /* === Build grid === */
 
 /* Alt tabs: the build options as a segmented control. */
-.alt-tabs { display: inline-flex; padding: 2px; border-radius: var(--radius-sm); background: var(--surface-sunken); border: 1px solid var(--border); }
-.alt-tab {
-  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px;
-  border: none; border-radius: 6px; background: transparent; color: var(--text-secondary);
-  font: 600 11px Inter, -apple-system, sans-serif; font-variant-numeric: tabular-nums; cursor: pointer;
-  transition: background .12s ease, color .12s ease;
-}
-.alt-tab:hover { color: var(--text-primary); }
-.alt-tab-style { font-size: 10px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-muted); }
-.alt-tab-active { background: var(--surface-3); color: var(--accent-gold-text); box-shadow: inset 0 0 0 1px var(--border-strong); }
-.alt-tab-active .alt-tab-style { color: var(--text-secondary); }
 
 /* Level-by-level order (levels 1-15) from OP.GG */
 
