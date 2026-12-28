@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Makes every app icon from src-tauri/icons/logo.svg and logo-small.svg.
+"""Makes every app icon from logo.svg, logo-small.svg and logo-tiny.svg
+in src-tauri/icons.
 
     pip install cairosvg pillow
     python3 scripts/build-icons.py
 
-Sizes up to 40 px use logo-small.svg, which stays readable there. The app's
-header and start page show the two SVG files themselves.
+Sizes up to 40 px use logo-small.svg and up to 20 px logo-tiny.svg, which stay
+readable there. The app's header and start page show the SVG files themselves.
 """
 import io
 import re
@@ -20,7 +21,7 @@ ICONS = ROOT / "src-tauri" / "icons"
 
 
 def draw(size: int) -> Image.Image:
-    source = ICONS / ("logo-small.svg" if size <= 40 else "logo.svg")
+    source = ICONS / ("logo-tiny.svg" if size <= 20 else "logo-small.svg" if size <= 40 else "logo.svg")
     png = cairosvg.svg2png(url=str(source), output_width=size, output_height=size)
     return Image.open(io.BytesIO(png)).convert("RGBA")
 
@@ -66,4 +67,4 @@ icns = [draw_mac(s) for s in (16, 32, 64, 128, 256, 512, 1024)]
 icns[-1].save(ICONS / "icon.icns", append_images=icns[:-1])
 
 draw(64).save(ROOT / "public" / "favicon.png")
-print("Icons made from logo.svg and logo-small.svg")
+print("Icons made from the three logo files")

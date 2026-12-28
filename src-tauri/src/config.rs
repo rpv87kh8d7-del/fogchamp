@@ -263,6 +263,11 @@ pub fn save_last_player(app_handle: &tauri::AppHandle, player: &LastPlayer) {
     if let Err(e) = write() { log::warn!("Could not save the last player: {}", e); }
 }
 
+/// A file of its own next to config.json.
+pub fn data_file(app_handle: &tauri::AppHandle, name: &str) -> Result<PathBuf, String> {
+    config_path(app_handle).map(|p| p.with_file_name(name))
+}
+
 fn config_path(app_handle: &tauri::AppHandle) -> Result<PathBuf, String> {
     use tauri::Manager;
     let dir = app_handle

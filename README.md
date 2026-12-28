@@ -8,7 +8,7 @@
 
 ## Changes in this fork
 
-Current version: **0.29.10**. The largest changes come first; see [Version history](#version-history) for what came when.
+Current version: **0.29.11**. The largest changes come first; see [Version history](#version-history) for what came when.
 
 ### New features
 
@@ -51,6 +51,7 @@ Current version: **0.29.10**. The largest changes come first; see [Version histo
 
 | Version | Changes |
 |---|---|
+| **0.29.11** | New version of the logo: the mid lane is a rising graph, your base a record button. The recording review also shows your good plays, with a switch between all, good plays and mistakes. Teasers of your really good plays after a game. The player list shows the rank everyone had when the game started |
 | **0.29.10** | The matches on Games show your lane opponent, items, place among the ten players and LP won or lost |
 | **0.29.9** | Recordings: volume and mute (`M`), kept for next time. In fullscreen the gold lead stays below the video, small, while everything else fades. The small stats box can stand anywhere: drag it on a picture from your own recording (gear → *Place it on a picture of your game*) |
 | **0.29.8** | The TAB overlay can be made up to 200%, and stands in two columns when one would be taller than the screen. On a Mac it is 150% unless you pick another size |

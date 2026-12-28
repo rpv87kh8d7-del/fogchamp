@@ -6,7 +6,9 @@ import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } 
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { reviewItems, reviewSecs, type ReviewItem } from "./habits";
+import { reviewItems, reviewSecs, type ReviewItem, type ReviewShow } from "./habits";
+import { bestPlays, type GoodPlay } from "./goodPlays";
+import { Segmented } from "./ui";
 import "./recordings.css";
 
 export interface KeyMoment {
@@ -15,6 +17,9 @@ export interface KeyMoment {
   title: string;
   detail: string;
   ally: boolean;
+  /** "solo" for a kill without assists, "steal" for an objective you stole;
+   *  not in recordings made before 0.29.11. */
+  tag?: string;
 }
 
 /** A mistake detected in your own game (mistakes.rs). */
@@ -140,6 +145,15 @@ const markClass = (m: KeyMoment) =>
     : m.kind === "objective" ? (m.ally ? "rec-mk-obj" : "rec-mk-obj-enemy")
     : "rec-mk-kill";
 
+/** Star for a good play, triangle for a death or mistake, both for a stretch
+ *  that holds both. */
+const ToneMark = ({ item }: { item: ReviewItem }) => (
+  <span className="rec-tone">
+    {item.tone !== "bad" && <span className="rec-mk rec-mk-good" role="img" aria-label="Good play" />}
+    {item.tone !== "good" && <span className="rec-mk rec-mk-mistake" role="img" aria-label="Death or mistake" />}
+  </span>
+);
+
 const resultLabel = (r: Recording) =>
   r.win === true ? "Victory" : r.win === false ? "Defeat" : r.interrupted ? "Interrupted" : "Practice";
 const resultClass = (r: Recording) => r.win === true ? "rec-win" : r.win === false ? "rec-loss" : "rec-neutral";
@@ -220,7 +234,7 @@ function KeepButton({ rec, compact }: { rec: Recording; compact?: boolean }) {
 /** One row in the post-game summary, where the scoreboard matters most. */
 export function RecordingCard({ rec, onWatch, onReview }: {
   rec: Recording; onWatch: (rec: Recording, at?: number) => void;
-  onReview?: (title: string, items: ReviewItem[]) => void;
+  onReview?: (title: string, items: ReviewItem[], show?: ReviewShow) => void;
 }) {
   const [confirming, setConfirming] = useState(false);
   const del = useDeferredDelete(rec.id);
@@ -253,8 +267,8 @@ export function RecordingCard({ rec, onWatch, onReview }: {
       </div>
       <div className="rec-compact-actions">
         {onReview && review.length > 0 && (
-          <button className="rec-btn rec-btn-quiet rec-review-btn" onClick={() => onReview("Review", review)}
-            title="Plays only your deaths and mistakes">Review {fmtClock(reviewSecs(review))}</button>
+          <button className="rec-btn rec-btn-quiet rec-review-btn" onClick={() => onReview("Review", review, "all")}
+            title="Plays only your good plays, deaths and mistakes">Review {fmtClock(reviewSecs(review))}</button>
         )}
         <button className="rec-btn rec-watch" onClick={() => onWatch(rec, openAt)}><Icon name="play" />Watch</button>
         <KeepButton rec={rec} />
@@ -272,6 +286,48 @@ export function RecordingCard({ rec, onWatch, onReview }: {
   );
 }
 
+// ---------- teasers ----------
+
+/** Seconds a teaser shows around the play. */
+const TEASER_BEFORE = 4;
+const TEASER_AFTER = 2;
+
+/** A still from the play that comes to life under the mouse. */
+function Teaser({ rec, play, onWatch }: { rec: Recording; play: GoodPlay; onWatch: (rec: Recording, at?: number) => void }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const still = toVideo(rec, play.end), from = toVideo(rec, play.start - TEASER_BEFORE), to = toVideo(rec, play.end + TEASER_AFTER);
+  const start = () => { const v = video.current; if (!v) return; v.currentTime = from; v.play().catch(() => {}); };
+  const stop = () => { const v = video.current; if (!v) return; v.pause(); v.currentTime = still; };
+  return (
+    <button type="button" className="rec-teaser" onClick={() => onWatch(rec, toVideo(rec, play.start - LEAD))}
+      onMouseEnter={start} onMouseLeave={stop} onFocus={start} onBlur={stop} aria-label={`Watch: ${play.title} at ${fmtClock(play.start)}`}>
+      <span className="rec-teaser-video">
+        <video ref={video} src={`${videoUrl(rec)}#t=${still.toFixed(1)}`} preload="metadata" muted playsInline
+          onTimeUpdate={e => { const v = e.currentTarget; if (!v.paused && v.currentTime >= to) v.currentTime = from; }}
+          onEnded={start} />
+        <span className="rec-thumb-play"><Icon name="play" size={14} /></span>
+      </span>
+      <span className="rec-teaser-text">
+        <strong>{play.title}</strong>
+        {play.note && <span>{play.note}</span>}
+        <span className="rec-teaser-time">{fmtClock(play.start)}</span>
+      </span>
+    </button>
+  );
+}
+
+/** The really good plays of the game just shown; nothing without any. */
+export function PlayTeasers({ rec, onWatch }: { rec: Recording; onWatch: (rec: Recording, at?: number) => void }) {
+  const plays = useMemo(() => bestPlays(rec), [rec]);
+  if (plays.length === 0) return null;
+  return (
+    <section className="rec-teasers" aria-label={plays.length === 1 ? "Your best play" : "Your best plays"}>
+      <span className="q-label">{plays.length === 1 ? "Your best play" : "Your best plays"}</span>
+      <div>{plays.map(p => <Teaser key={p.start} rec={rec} play={p} onWatch={onWatch} />)}</div>
+    </section>
+  );
+}
+
 // ---------- player ----------
 
 /** A short review: only the listed stretches, one after the other, possibly
@@ -282,6 +338,9 @@ export interface Review {
   items: ReviewItem[];
   index: number;
   onIndex: (index: number) => void;
+  /** Set for the review of one game, which can be narrowed to one side. */
+  show?: ReviewShow;
+  onShow: (show: ReviewShow) => void;
   /** Leave the review and go on in the whole game, from here. */
   onFullGame: (at: number) => void;
 }
@@ -415,6 +474,7 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review, belo
   const moments = allMoments.filter(m => { const b = bucketOf(m); return b && show[b]; });
   const gameNow = Math.max(0, now - offsetOf(rec));
   const item = review?.items[review.index];
+  const hasBoth = useMemo(() => !!review?.show && reviewItems(rec, "good").length > 0 && reviewItems(rec, "bad").length > 0, [rec, !review?.show]);
   const [reviewDone, setReviewDone] = useState(false);
   const [full, setFull] = useFullscreen();
   const [list, setList] = useState(savedList);
@@ -471,12 +531,13 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review, belo
   };
   // A new item in the same recording: go there. The first one is where the
   // video opens.
-  const shownIndex = useRef(review?.index);
+  const itemKey = item && `${review?.index} ${item.from} ${item.to}`;
+  const shownItem = useRef(itemKey);
   useEffect(() => {
-    if (!review || shownIndex.current === review.index) return;
-    shownIndex.current = review.index;
+    if (!itemKey || shownItem.current === itemKey) return;
+    shownItem.current = itemKey;
     playItem();
-  }, [review?.index]); // eslint-disable-line
+  }, [itemKey]); // eslint-disable-line
   // On to the next one at the end of the stretch, but not after the player has
   // gone elsewhere in the game.
   useEffect(() => {
@@ -627,7 +688,7 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review, belo
           <div className="rec-review" aria-live="polite">
             <span className="rec-review-count">{review.index + 1} of {review.items.length}</span>
             <div className="rec-review-text">
-              <strong>{item.title}</strong>
+              <strong><ToneMark item={item} />{item.title}</strong>
               {item.note && <span>{item.note}</span>}
             </div>
             <button className="rec-btn rec-btn-quiet" onClick={() => goTo(review.index - 1)} disabled={review.index === 0}>Previous</button>
@@ -641,10 +702,17 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review, belo
               <h3>{review ? review.title : "Key moments"}</h3>
               <span>{review ? fmtClock(reviewSecs(review.items)) : `${moments.length} of ${allMoments.filter(m => bucketOf(m)).length}`}</span>
             </div>
+            {review?.show && hasBoth && (
+              <div className="rec-review-show">
+                <Segmented size="sm" label="Show in the review" value={review.show} onChange={review.onShow}
+                  options={[{ value: "all", label: "All" }, { value: "good", label: "Good plays" }, { value: "bad", label: "Mistakes" }]} />
+              </div>
+            )}
             <div className="rec-side-list" ref={listRef}>
               {review?.items.map((i, n) => (
                 <button key={`${i.recId}-${i.time}`} className={`rec-row ${n === review.index ? "is-active" : ""}`} onClick={() => goTo(n)}>
                   <span className="rec-row-time">{fmtClock(i.time)}</span>
+                  <ToneMark item={i} />
                   <span className="rec-row-text">
                     <span className="rec-row-title">{i.title}</span>
                     {review.items.some(o => o.recId !== i.recId) && <span className="rec-row-detail">{champions[String(i.championId)]?.name ?? ""}</span>}
@@ -697,7 +765,7 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review, belo
               </svg>
               <div className="rec-played" style={{ width: pct(now) }} />
               {review?.items.filter(i => i.recId === rec.id).map(i => (
-                <div key={i.time} className="rec-review-band" style={{ left: pct(i.from), width: pct(i.to - i.from) }} />
+                <div key={i.time} className={`rec-review-band is-${i.tone}`} style={{ left: pct(i.from), width: pct(i.to - i.from) }} />
               ))}
               {clip && <div className="rec-clip-band" style={{ left: pct(clip.a), width: pct(clip.b - clip.a) }} />}
               {moments.map((m, i) => (

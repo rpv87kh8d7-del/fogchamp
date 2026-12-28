@@ -9,6 +9,7 @@ mod mistakes;
 mod models;
 mod opgg;
 mod recorder;
+mod start_ranks;
 mod tts;
 #[cfg(target_os = "windows")]
 mod overlay_windows;
@@ -1485,6 +1486,7 @@ async fn poll_loop(
                     Ok(mut stats) => {
                         let s = state.lock().await;
                         // Compute phase stats and gold timeline from live game snapshots
+                        let start_ranks = s.live_game.as_ref().and_then(|g| start_ranks::from_live(g, &stats));
                         if let Some(ref live_game) = s.live_game {
                             if let Some(ref live_data) = live_game.live_data {
                                 if !live_data.snapshots.is_empty() {
@@ -1511,6 +1513,13 @@ async fn poll_loop(
                             }
                         }
                         drop(s);
+                        match start_ranks {
+                            Some(ranks) => {
+                                start_ranks::apply(&mut stats, &ranks);
+                                start_ranks::remember(&app_handle, ranks);
+                            }
+                            None => start_ranks::restore(&app_handle, &mut stats),
+                        }
                         // No snapshots (app started mid-game, or Live Client
                         // Data never answered) means an empty chart. The LCU
                         // has the real timeline — try it now, and keep retrying
@@ -2038,7 +2047,8 @@ async fn view_match_details(
     app_handle: tauri::AppHandle,
 ) -> Result<(), String> {
     let creds = lcu::read_lockfile().ok_or("League client not found")?;
-    let stats = lcu::get_match_details(&creds, game_id).await?;
+    let mut stats = lcu::get_match_details(&creds, game_id).await?;
+    start_ranks::restore(&app_handle, &mut stats);
 
     let mut s = state.lock().await;
     s.post_game = Some(stats);
@@ -2056,9 +2066,11 @@ async fn launch_league() -> Result<(), String> {
 /// The scoreboard of a past game, without opening it: the home screen ranks
 /// the players with it.
 #[tauri::command]
-async fn get_match_scoreboard(game_id: i64) -> Result<models::PostGameStats, String> {
+async fn get_match_scoreboard(game_id: i64, app_handle: tauri::AppHandle) -> Result<models::PostGameStats, String> {
     let creds = lcu::read_lockfile().ok_or("League client not found")?;
-    lcu::get_match_details(&creds, game_id).await
+    let mut stats = lcu::get_match_details(&creds, game_id).await?;
+    start_ranks::restore(&app_handle, &mut stats);
+    Ok(stats)
 }
 
 /// All matchup notes, keyed "{myChampionId}:{enemyChampionId}".

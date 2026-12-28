@@ -2689,9 +2689,9 @@ fn key_moments(
         let time = ev.get("EventTime").and_then(|v| v.as_f64()).unwrap_or(0.0);
         let killer = str_of(ev, "KillerName");
         let moment = |kind: &str, title: String, detail: String, ally: bool| KeyMoment {
-            time, kind: kind.to_string(), title, detail, ally,
+            time, kind: kind.to_string(), title, detail, ally, tag: String::new(),
         };
-        let m = match ev.get("EventName").and_then(|v| v.as_str()).unwrap_or("") {
+        let mut m = match ev.get("EventName").and_then(|v| v.as_str()).unwrap_or("") {
             "ChampionKill" => {
                 let victim = str_of(ev, "VictimName");
                 let assisted = ev.get("Assisters").and_then(|a| a.as_array())
@@ -2739,6 +2739,14 @@ fn key_moments(
             }
             _ => continue,
         };
+        let alone = ev.get("Assisters").and_then(|a| a.as_array()).is_some_and(|a| a.is_empty());
+        // The client writes "True" as text.
+        let stolen = str_of(ev, "Stolen").eq_ignore_ascii_case("true") || ev.get("Stolen").and_then(|v| v.as_bool()) == Some(true);
+        if m.kind == "kill" && alone {
+            m.tag = "solo".into();
+        } else if m.kind == "objective" && stolen && is_me(&killer) {
+            m.tag = "steal".into();
+        }
         out.push(m);
     }
     out
@@ -3353,5 +3361,33 @@ mod timeline_phase_tests {
         let p = timeline_phases(&frames(true)[..=10], [1].into_iter()).remove(&1).unwrap();
         assert_eq!(p.len(), 1);
         assert!(timeline_phases(&[], [1].into_iter()).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod key_moment_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn solo_kills_and_steals_are_marked() {
+        let events = [
+            json!({"EventName": "ChampionKill", "EventTime": 100.0, "KillerName": "Me#EUW", "VictimName": "Foe", "Assisters": []}),
+            json!({"EventName": "ChampionKill", "EventTime": 200.0, "KillerName": "Me", "VictimName": "Foe", "Assisters": ["Pal"]}),
+            json!({"EventName": "DragonKill", "EventTime": 300.0, "KillerName": "Me", "DragonType": "Fire", "Stolen": "True", "Assisters": []}),
+            json!({"EventName": "DragonKill", "EventTime": 600.0, "KillerName": "Me", "DragonType": "Air", "Stolen": "False", "Assisters": []}),
+            // A teammate's steal is not yours, and nor is one against you.
+            json!({"EventName": "BaronKill", "EventTime": 1500.0, "KillerName": "Pal", "Stolen": "True", "Assisters": []}),
+            json!({"EventName": "BaronKill", "EventTime": 1900.0, "KillerName": "Foe", "Stolen": "True", "Assisters": []}),
+        ];
+        let teams = [("Me", "ORDER"), ("Pal", "ORDER"), ("Foe", "CHAOS")].map(|(n, t)| (n.to_string(), t.to_string())).into();
+        let m = key_moments(&events, "Me", "ORDER", &teams, &Default::default());
+        assert_eq!(m.iter().map(|m| m.tag.as_str()).collect::<Vec<_>>(), ["solo", "", "steal", "", "", ""]);
+    }
+
+    #[test]
+    fn recordings_without_marks_still_load() {
+        let m: KeyMoment = serde_json::from_value(json!({"time": 1.0, "kind": "kill", "title": "Kill", "detail": "", "ally": true})).unwrap();
+        assert_eq!(m.tag, "");
     }
 }

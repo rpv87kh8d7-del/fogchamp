@@ -1,54 +1,65 @@
 // What to rewatch, and which mistakes keep coming back. No UI and no Tauri
 // calls, so it can be tested on its own.
+import { goodPlays } from "./goodPlays";
 import type { Mistake, Recording } from "./recordings";
 
-/** Seconds shown before and after a death or mistake in a short review. */
+/** Seconds shown before and after what a short review is about. */
 const LEAD_IN = 10;
 const TAIL = 5;
+
+/** What to play from a game: everything, or one side of it. */
+export type ReviewShow = "all" | "good" | "bad";
 
 /** One stretch of a recording. Times are game time in seconds. */
 export interface ReviewItem {
   recId: string;
   championId: number;
-  /** The death or mistake itself. */
+  /** The play, death or mistake itself. */
   time: number;
   /** Where to play, in video time. */
   from: number;
   to: number;
   title: string;
   note: string;
+  /** "both" when a good play ended in a death or mistake. */
+  tone: "good" | "bad" | "both";
 }
 
 /** A flat vision score has no moment worth seeing. */
 export const WATCHABLE = new Set(["unspent_gold", "early_death", "quick_death", "cs_gap"]);
 
-/** The deaths and mistakes of a game, or one kind of mistake only. Ones that
- *  overlap become a single stretch. */
-export function reviewItems(rec: Recording, kind?: string): ReviewItem[] {
+/** The good plays, deaths and mistakes of a game, or one kind of mistake only.
+ *  Ones that overlap become a single stretch. */
+export function reviewItems(rec: Recording, show: ReviewShow = "all", kind?: string): ReviewItem[] {
   const offset = rec.offset_secs ?? 0;
   const mistakes = (rec.mistakes ?? []).filter((m: Mistake) => WATCHABLE.has(m.kind) && (!kind || m.kind === kind));
   const seen = (t: number) => mistakes.some(m => Math.abs(m.time - t) < 1.5);
-  const events = [
-    ...mistakes.map(m => ({ time: m.time, title: m.title, note: m.takeaway })),
+  const bad = [
+    ...mistakes.map(m => ({ time: m.time, end: m.time, title: m.title, note: m.takeaway })),
     // A death that is also a mistake is listed as the mistake.
-    ...(kind ? [] : rec.moments.filter(m => m.kind === "death" && !seen(m.time)).map(m => ({ time: m.time, title: m.title, note: m.detail }))),
+    ...(kind ? [] : rec.moments.filter(m => m.kind === "death" && !seen(m.time)).map(m => ({ time: m.time, end: m.time, title: m.title, note: m.detail }))),
+  ];
+  const events = [
+    ...(show === "good" ? [] : bad.map(e => ({ ...e, tone: "bad" as const }))),
+    ...(show === "bad" ? [] : goodPlays(rec).map(p => ({ time: p.start, end: p.end, title: p.title, note: p.note, tone: "good" as const }))),
   ].sort((a, b) => a.time - b.time);
 
   const out: ReviewItem[] = [];
   for (const e of events) {
-    const at = e.time + offset;
+    const at = e.time + offset, end = e.end + offset;
     // Outside what was recorded.
     if (at < 0 || (rec.duration_secs > 0 && at > rec.duration_secs - 1)) continue;
     const from = Math.max(0, at - LEAD_IN);
-    const to = rec.duration_secs > 0 ? Math.min(at + TAIL, rec.duration_secs - 0.3) : at + TAIL;
+    const to = rec.duration_secs > 0 ? Math.min(end + TAIL, rec.duration_secs - 0.3) : end + TAIL;
     const last = out[out.length - 1];
     if (last && from < last.to) {
-      last.to = to;
+      last.to = Math.max(last.to, to);
       if (!last.title.includes(e.title)) last.title += `, then ${e.title.charAt(0).toLowerCase()}${e.title.slice(1)}`;
       last.note = [last.note, e.note].filter((n, i, all) => n && all.indexOf(n) === i).join(" ");
+      if (last.tone !== e.tone) last.tone = "both";
       continue;
     }
-    out.push({ recId: rec.id, championId: rec.champion_id, time: e.time, from, to, title: e.title, note: e.note });
+    out.push({ recId: rec.id, championId: rec.champion_id, time: e.time, from, to, title: e.title, note: e.note, tone: e.tone });
   }
   return out;
 }

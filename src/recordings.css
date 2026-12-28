@@ -23,7 +23,7 @@
 }
 .rec-btn:active:not(:disabled) { transform: translateY(1px); }
 .rec-btn:disabled { opacity: .35; cursor: default; }
-.rec-btn:focus-visible, .rec-mk:focus-visible, .rec-row:focus-visible, .rec-card-thumb:focus-visible, .rec-tile-thumb:focus-visible, .rec-pill:focus-visible {
+.rec-teaser:focus-visible, .rec-btn:focus-visible, .rec-mk:focus-visible, .rec-row:focus-visible, .rec-card-thumb:focus-visible, .rec-tile-thumb:focus-visible, .rec-pill:focus-visible {
   outline: 2px solid var(--accent-gold); outline-offset: 2px;
 }
 .rec-btn-quiet { height: 34px; padding: 0 12px; border-color: var(--border); color: var(--text-secondary); font-size: 12px; }
@@ -59,6 +59,13 @@
 /* Mistakes (mistakes.rs): a red triangle, a shape no other marker uses. On the
    track they sit a row lower so one at the same time as a death stays visible. */
 .rec-mk-mistake { border-radius: 0; background: var(--rec-mistake); clip-path: polygon(50% 4%, 100% 96%, 0 96%); }
+.rec-mk-good { border-radius: 0; background: var(--positive); width: 13px; height: 13px; clip-path: polygon(50% 0, 63% 35%, 100% 37%, 71% 60%, 81% 96%, 50% 75%, 19% 96%, 29% 60%, 0 37%, 37% 35%); }
+.rec-tone { flex: none; display: inline-flex; align-items: center; gap: 4px; }
+.rec-row .rec-tone { width: 27px; justify-content: center; }
+.rec-review-text .rec-tone { margin-right: 8px; }
+.rec-review-show { padding: 0 16px 10px; }
+.rec-review-show .q-seg { display: flex; }
+.rec-review-show button { flex: 1; }
 .rec-track-mk.rec-mk-mistake { width: 13px; height: 12px; }
 .rec-track-mk:not(.rec-mk-mistake) { top: 9px; }
 .rec-track-mk.rec-mk-mistake { top: 20px; }
@@ -103,6 +110,23 @@
 .rec-card-compact .rec-card-thumb { width: 168px; }
 .rec-card-compact .rec-thumb-play { width: 36px; height: 36px; }
 .rec-card-compact .rec-card-body { gap: 4px; }
+
+/* Teasers of the best plays, below the recording card. */
+.rec-teasers { display: flex; flex-direction: column; gap: 10px; }
+.rec-teasers > div { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
+.rec-teaser {
+  display: flex; align-items: stretch; padding: 0; overflow: hidden; text-align: left; font: inherit; color: inherit; cursor: pointer;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--bg-card); transition: border-color .15s ease;
+}
+.rec-teaser:hover { border-color: var(--border-strong); }
+.rec-teaser-video { position: relative; flex: 0 1 216px; aspect-ratio: 16 / 9; background: #05080b; }
+.rec-teaser-video video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.rec-teaser .rec-thumb-play { width: 36px; height: 36px; transition: opacity .15s ease; }
+.rec-teaser:is(:hover, :focus-visible) .rec-thumb-play { opacity: 0; }
+.rec-teaser-text { flex: 1 1 150px; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 10px 14px; font-size: 12px; line-height: 1.4; color: var(--text-secondary); }
+.rec-teaser-text strong { font-size: 16px; line-height: 1.25; font-weight: 700; color: var(--text-primary); }
+.rec-teaser-time { font-variant-numeric: tabular-nums; }
+@media (max-width: 1000px) { .rec-teasers > div { grid-auto-flow: row; } }
 .rec-compact-title { font-size: 15px; font-weight: 600; color: var(--text-primary); }
 .rec-compact-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .rec-compact-actions .rec-watch, .rec-compact-actions .rec-keep { height: 38px; padding: 0 16px; }
@@ -205,6 +229,8 @@
 .rec-review-done > div { display: flex; gap: 10px; }
 .rec-review-done .rec-btn { height: 38px; padding: 0 16px; font-size: 13px; }
 .rec-review-band { position: absolute; top: 0; bottom: 0; background: rgba(200, 155, 60, .22); pointer-events: none; }
+.rec-review-band.is-good { background: color-mix(in srgb, var(--positive) 24%, transparent); }
+.rec-review-band.is-bad { background: color-mix(in srgb, var(--negative) 24%, transparent); }
 .rec-btn.rec-review-btn { height: 36px; font-size: 13px; }
 
 .rec-stage {

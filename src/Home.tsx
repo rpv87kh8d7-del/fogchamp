@@ -14,7 +14,7 @@ import {
 } from "./App";
 import type { Tier } from "./benchmarks";
 import { useGameFacts } from "./gameFacts";
-import { WATCHABLE, reviewItems, reviewSecs, topHabit, type GameMistakes, type ReviewItem } from "./habits";
+import { WATCHABLE, reviewItems, reviewSecs, topHabit, type GameMistakes, type ReviewItem, type ReviewShow } from "./habits";
 import { PlayIcon, fmtClock, type Recording } from "./recordings";
 import "./home.css";
 
@@ -197,14 +197,14 @@ const HABITS: Record<string, { title: string; text: string; goal: GoalMetric }> 
 
 function HabitCard({ tracked, recordings, goal, outcomes, history, tier, onReview }: {
   tracked: GameMistakes[]; recordings: Recording[]; goal: GameGoal | null; outcomes: GoalOutcome[];
-  history: MatchHistoryEntry[]; tier: Tier; onReview: (title: string, items: ReviewItem[]) => void;
+  history: MatchHistoryEntry[]; tier: Tier; onReview: (title: string, items: ReviewItem[], show?: ReviewShow) => void;
 }) {
   const habit = useMemo(() => topHabit(tracked), [tracked]);
   const items = useMemo(() => {
     if (!habit || !WATCHABLE.has(habit.kind)) return [];
     return habit.games.flatMap(g => {
       const rec = recordings.find(r => r.game_id === g.game_id);
-      return rec ? reviewItems(rec, habit.kind) : [];
+      return rec ? reviewItems(rec, "bad", habit.kind) : [];
     });
   }, [habit, recordings]);
   if (!habit) return null;
@@ -236,7 +236,7 @@ function HabitCard({ tracked, recordings, goal, outcomes, history, tier, onRevie
 function RecentGames({ offline, ownTier, history, goal, outcomes, tracked, recordingFor, onReview, onWatch, onAll }: {
   offline: boolean; ownTier: Tier; history: MatchHistoryEntry[]; goal: GameGoal | null; outcomes: GoalOutcome[]; tracked: GameMistakes[];
   recordingFor: (gameId: number) => Recording | undefined;
-  onReview: (title: string, items: ReviewItem[]) => void; onWatch: (rec: Recording) => void; onAll: () => void;
+  onReview: (title: string, items: ReviewItem[], show?: ReviewShow) => void; onWatch: (rec: Recording) => void; onAll: () => void;
 }) {
   const games = history.slice(0, RECENT);
   const facts = useGameFacts(games.map(m => m.game_id), ownTier, offline);
@@ -270,8 +270,8 @@ function RecentGames({ offline, ownTier, history, goal, outcomes, tracked, recor
             </button>
             {rec ? (
               <button type="button" className="q-btn q-btn-secondary home-game-review"
-                title={items.length > 0 ? "Plays only your deaths and mistakes" : "Watch the recording"}
-                onClick={() => items.length > 0 ? onReview("Review", items) : onWatch(rec)}>
+                title={items.length > 0 ? "Plays only your good plays, deaths and mistakes" : "Watch the recording"}
+                onClick={() => items.length > 0 ? onReview("Review", items, "all") : onWatch(rec)}>
                 <PlayIcon />{items.length > 0 ? `Review ${fmtClock(reviewSecs(items))}` : "Watch"}
               </button>
             ) : <span className="home-game-review home-sub">Not recorded</span>}
@@ -291,7 +291,7 @@ export function Home({ offline, history, lp, goal, outcomes, tracked, tier, ownT
   lp: LpEntry[];
   goal: GameGoal | null; outcomes: GoalOutcome[]; tracked: GameMistakes[]; tier: Tier; ownTier: Tier;
   recordings: Recording[]; recordingFor: (gameId: number) => Recording | undefined;
-  onReview: (title: string, items: ReviewItem[]) => void; onWatch: (rec: Recording) => void; onAll: () => void;
+  onReview: (title: string, items: ReviewItem[], show?: ReviewShow) => void; onWatch: (rec: Recording) => void; onAll: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const ranked = lp.length > 0;

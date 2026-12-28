@@ -10,8 +10,8 @@ import { BoxPlacer, type Spot } from "./BoxPlacer";
 import { settleTeam } from "./roles";
 import { overlayLayout, OVERLAY_COLUMN, OVERLAY_GAP, type OverlayLayout } from "./overlayLayout";
 import { isApex, lpChange, type LpChange } from "./lp";
-import { mistakesByTime, trackedGames, type GameMistakes, type ReviewItem } from "./habits";
-import { useRecordings, RecordingCard, RecordingPlayer, RecordingsLibrary, RecordingNotice, RecIndicator, WatchPill, fmtClock as fmtGameClock, type Recording, type ChampionMap, type RecordingStatus, type Mistake } from "./recordings";
+import { mistakesByTime, trackedGames, reviewItems, type GameMistakes, type ReviewItem, type ReviewShow } from "./habits";
+import { useRecordings, RecordingCard, PlayTeasers, RecordingPlayer, RecordingsLibrary, RecordingNotice, RecIndicator, WatchPill, fmtClock as fmtGameClock, type Recording, type ChampionMap, type RecordingStatus, type Mistake } from "./recordings";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import "./App.css";
 import "./champ-select.css";
@@ -2500,18 +2500,26 @@ function App() {
   const blocked = macBlocked(state);
   const errorTimeout = useRef<number | null>(null);
   const recordings = useRecordings();
-  const [watching, setWatching] = useState<{ id: string; at?: number; review?: { title: string; items: ReviewItem[]; index: number } } | null>(null);
+  const [watching, setWatching] = useState<{ id: string; at?: number; review?: { title: string; items: ReviewItem[]; index: number; show?: ReviewShow } } | null>(null);
   const [page, setPage] = useState<"home" | "games" | "progress">("home");
   const [champMap, setChampMap] = useState<ChampionMap>({});
   const playerSeek = useRef<((t: number) => void) | null>(null);
   const watch = (rec: Recording, at?: number) => setWatching({ id: rec.id, at });
-  const startReview = (title: string, items: ReviewItem[]) => {
-    if (items.length > 0) setWatching({ id: items[0].recId, at: items[0].from, review: { title, items, index: 0 } });
+  const startReview = (title: string, items: ReviewItem[], show?: ReviewShow) => {
+    if (items.length > 0) setWatching({ id: items[0].recId, at: items[0].from, review: { title, items, index: 0, show } });
   };
   const reviewAt = (index: number) => setWatching(w => w?.review
     ? { id: w.review.items[index].recId, at: w.review.items[index].from, review: { ...w.review, index } } : w);
   // Follows the live list, so Keep reflects at once and a deletion closes it.
   const watchedRec = watching ? recordings.find(r => r.id === watching.id) ?? null : null;
+  // Good plays or mistakes only: stay with what is playing if it is still there.
+  const showInReview = (show: ReviewShow) => {
+    if (!watching?.review || !watchedRec) return;
+    const now = watching.review.items[watching.review.index], items = reviewItems(watchedRec, show);
+    if (items.length === 0) return;
+    const index = Math.max(0, items.findIndex(i => i.from < now.to && i.to > now.from));
+    setWatching({ ...watching, review: { ...watching.review, items, index, show } });
+  };
   const recordingFor = (gameId: number) => gameId > 0 ? recordings.find(r => r.game_id === gameId) : undefined;
 
   // Games whose mistakes are known, for the habits on the home screen.
@@ -2956,7 +2964,7 @@ function App() {
       {watchedRec && (
         <RecordingPlayer key={watching?.review ? `review-${watchedRec.id}` : `${watchedRec.id}-${watching?.at ?? 0}`}
           rec={watchedRec} startAt={watching?.at} champions={champMap} onClose={() => setWatching(null)}
-          review={watching?.review && { ...watching.review, onIndex: reviewAt, onFullGame: at => setWatching({ id: watchedRec.id, at }) }}
+          review={watching?.review && { ...watching.review, onIndex: reviewAt, onShow: showInReview, onFullGame: at => setWatching({ id: watchedRec.id, at }) }}
           seekRef={playerSeek}
           below={watchedRec.game_id > 0 && (
             <RecordingPostGame key={watchedRec.game_id} rec={watchedRec} current={state.post_game} onViewPlayer={viewPlayer}
@@ -5878,7 +5886,7 @@ function PostGameView({ stats: reported, showBack, onViewPlayer, recording, onWa
   showBack: boolean;
   onViewPlayer?: (puuid: string) => void;
   recording?: Recording; onWatch?: (rec: Recording, at?: number) => void;
-  onReview?: (title: string, items: ReviewItem[]) => void;
+  onReview?: (title: string, items: ReviewItem[], show?: ReviewShow) => void;
   recordingError?: string | null; goalOutcome?: GoalOutcome; compareTier: Tier;
   /** For the ranking, whatever rank the player compares with. */
   ownTier: Tier;
@@ -5924,6 +5932,7 @@ function PostGameView({ stats: reported, showBack, onViewPlayer, recording, onWa
         <div className="postgame-title-row"><h2 className="pg-outcome">Match summary</h2></div>
       )}
       {showBack && recording && onWatch && <RecordingCard rec={recording} onWatch={onWatch} onReview={onReview} />}
+      {showBack && recording && onWatch && <PlayTeasers rec={recording} onWatch={onWatch} />}
       {!recording && recordingError && <RecordingNotice error={recordingError} />}
 
       {scores && <PerformanceOverview scores={scores} />}

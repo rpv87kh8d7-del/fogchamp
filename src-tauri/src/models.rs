@@ -854,7 +854,7 @@ impl<'a> From<&'a LiveGameState> for LiveTick<'a> {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct LiveGamePlayer {
     pub champion_id: i64,
     pub summoner_name: String,
@@ -948,6 +948,10 @@ pub struct KeyMoment {
     pub detail: String,
     /// Objectives and the ending: whether it went to the local player's team.
     pub ally: bool,
+    /// "solo": a kill nobody assisted. "steal": an objective the local player
+    /// took from the enemies. Empty otherwise, and in older recordings.
+    #[serde(default)]
+    pub tag: String,
 }
 
 #[derive(Debug, Clone)]
