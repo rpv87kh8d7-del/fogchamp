@@ -610,6 +610,35 @@
 
 .mh-duration { font-size: 13px; color: #b8c0cc; width: 44px; text-align: right; flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .mh-spacer { flex: 1; }
+/* Your own games: more columns, the spare room shared between them. The items
+   go first when it is narrow, then the opponent's name. */
+.mh-list { container-type: inline-size; }
+.mh-row.is-own {
+  display: grid; gap: 12px;
+  grid-template-columns: 28px 36px minmax(96px, 1fr) 100px minmax(124px, 1fr) minmax(112px, 1fr) minmax(180px, 1fr) 48px 40px 76px 40px 60px;
+}
+.is-own :is(.mh-info, .mh-kda-col, .mh-duration, .mh-ago) { width: auto; }
+.mh-vs { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.mh-vs img { flex: none; border-radius: 8px; }
+.mh-vs-name { overflow: hidden; text-overflow: ellipsis; color: var(--text-secondary); }
+.mh-items { display: flex; gap: 3px; }
+.mh-items img { border-radius: 7px; display: block; }
+.mh-stack { display: flex; flex-direction: column; gap: 2px; font-variant-numeric: tabular-nums; }
+.mh-stack b { font-size: 14px; font-weight: 600; line-height: 1.2; }
+.mh-stack small { font-size: 12px; color: var(--text-muted); }
+.mh-place .is-mvp { color: var(--accent-gold-text); }
+.mh-lp { text-align: right; }
+.mh-lp .is-won { color: var(--positive); }
+.mh-lp .is-lost { color: var(--negative); }
+.mh-watch { justify-self: end; }
+@container (max-width: 1115px) {
+  .mh-row.is-own { grid-template-columns: 28px 36px minmax(96px, 1fr) 100px minmax(124px, 1fr) minmax(112px, 1fr) 48px 40px 76px 40px 60px; }
+  .mh-items { display: none; }
+}
+@container (max-width: 920px) {
+  .mh-row.is-own { grid-template-columns: 28px 36px minmax(80px, 1fr) 96px 124px 48px 44px 36px 76px 36px 56px; gap: 10px; padding: 0 14px; }
+  .mh-vs-name { display: none; }
+}
 .mh-ago { font-size: 12px; color: var(--text-muted); width: 64px; text-align: right; flex-shrink: 0; }
 
 /* === Live Game === */

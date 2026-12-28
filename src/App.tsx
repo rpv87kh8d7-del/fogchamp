@@ -5,6 +5,7 @@ import { parseItemStats, emptyItemStats, type ItemStats } from "./itemStats";
 import { Toggle, Segmented, Select, GearIcon, useDismiss, SectionLabel, Badge, CheckIcon, WarnIcon } from "./ui";
 import { Home, weekLp } from "./Home";
 import { matchPrompt } from "./matchPrompt";
+import { useGameFacts, type GameFacts } from "./gameFacts";
 import { BoxPlacer, type Spot } from "./BoxPlacer";
 import { settleTeam } from "./roles";
 import { overlayLayout, OVERLAY_COLUMN, OVERLAY_GAP, type OverlayLayout } from "./overlayLayout";
@@ -2726,7 +2727,7 @@ function App() {
                 <RecordingsLibrary recordings={recordings} recordingOn={state.record_games}
                   permission={state.recording_permission} onPermission={() => setSettingsOpen(true)} status={state.recording} champions={champMap} iconUrl={championIconUrl} onWatch={watch} />
               )}
-              {page === "games" && <MatchHistoryView history={state.match_history} recordingFor={recordingFor} onWatch={watch} />}
+              {page === "games" && <MatchHistoryView history={state.match_history} recordingFor={recordingFor} onWatch={watch} mine={{ tier: ownTier, offline, lp: state.lp_history }} />}
             </>
           ) : (
             <div className="section-waiting">
@@ -3985,8 +3986,10 @@ function LpChart({ history }: { history: LpEntry[] }) {
 
 // --- Match History View ---
 
-function MatchHistoryView({ history, recordingFor, onWatch }: {
+function MatchHistoryView({ history, recordingFor, onWatch, mine }: {
   history: MatchHistoryEntry[];
+  /** Your own history, not another player's: with your place, items and LP. */
+  mine?: { tier: Tier; offline: boolean; lp: LpEntry[] };
   recordingFor?: (gameId: number) => Recording | undefined;
   onWatch?: (rec: Recording, at?: number) => void;
 }) {
@@ -4000,6 +4003,7 @@ function MatchHistoryView({ history, recordingFor, onWatch }: {
   else if (modeFilter === "aram") modeFiltered = modeFiltered.filter(m => m.queue_id === 450 || m.queue_id === 900 || m.game_mode === "ARAM");
   const filtered = champFilter ? modeFiltered.filter(m => m.champion_id === champFilter) : modeFiltered;
   const visible = showAll ? filtered : filtered.slice(0, 10);
+  const facts = useGameFacts(mine ? visible.filter(m => !isPractice(m)).map(m => m.game_id) : [], mine?.tier ?? "GOLD", mine?.offline ?? true);
   // Practice Tool games stay in the list but count for nothing.
   const played = filtered.filter(m => !isPractice(m));
 
@@ -4050,7 +4054,8 @@ function MatchHistoryView({ history, recordingFor, onWatch }: {
       </div>
       <div className="mh-list">
         {visible.map((m, i) => (
-          <MatchHistoryRow key={i} match={m} recording={recordingFor?.(m.game_id)} onWatch={onWatch} />
+          <MatchHistoryRow key={i} match={m} own={mine && { facts: isPractice(m) ? undefined : facts(m.game_id), lp: lpChange(m.game_id, m.win, mine.lp, history) }}
+            recording={recordingFor?.(m.game_id)} onWatch={onWatch} />
         ))}
         {!showAll && filtered.length > 10 && (
           <button className="btn-show-more" onClick={() => setShowAll(true)}>
@@ -4067,16 +4072,18 @@ function MatchHistoryView({ history, recordingFor, onWatch }: {
   );
 }
 
-function MatchHistoryRow({ match: m, recording, onWatch }: {
+function MatchHistoryRow({ match: m, own, recording, onWatch }: {
+  own?: { facts?: GameFacts; lp: LpChange | null };
   match: MatchHistoryEntry; recording?: Recording; onWatch?: (rec: Recording, at?: number) => void;
 }) {
   const champInfo = useChampionName(m.champion_id);
   const kda = m.deaths === 0 ? "Perfect" : ((m.kills + m.assists) / m.deaths).toFixed(1);
   const mins = Math.floor(m.duration_secs / 60);
   const ago = timeAgo(m.timestamp);
+  const f = own?.facts;
 
   return (
-    <div className="mh-row" role="button" tabIndex={0}
+    <div className={`mh-row ${own ? "is-own" : ""}`} role="button" tabIndex={0}
       onClick={() => invoke("view_match_details", { gameId: m.game_id }).catch(() => {})}
       onKeyDown={(e) => { if (e.key === "Enter") invoke("view_match_details", { gameId: m.game_id }).catch(() => {}); }}>
       {isPractice(m)
@@ -4092,8 +4099,16 @@ function MatchHistoryRow({ match: m, recording, onWatch }: {
         <span className="mh-kda-ratio">{kda} KDA</span>
       </div>
       <span className="mh-cs">{m.cs} CS{mins > 0 && m.cs > 0 ? ` · ${(m.cs / (m.duration_secs / 60)).toFixed(1)}/min` : ""}</span>
-      <div className="mh-spacer" />
-      {recording && onWatch && <WatchPill rec={recording} onWatch={onWatch} />}
+      {own ? <>
+        <span className="mh-vs">{!!f?.opponent && <>vs <ChampionIcon championId={f.opponent} size={26} /><span className="mh-vs-name"><ChampionNameLabel championId={f.opponent} fallback="" /></span></>}</span>
+        <span className="mh-items">{f?.items.map((id, i) => <ItemIcon key={i} id={id} size={26} />)}</span>
+        <span className="mh-stack mh-place">{f && m.duration_secs > 300 && <><b className={f.mvp ? "is-mvp" : ""}>{ordinal(f.rank)}</b><small>{f.mvp ? "MVP" : `of ${f.players}`}</small></>}</span>
+        <span className="mh-stack mh-lp">{own.lp && <><b className={own.lp.delta > 0 ? "is-won" : "is-lost"}>{own.lp.delta > 0 ? "+" : "−"}{Math.abs(own.lp.delta)}</b><small>LP</small></>}</span>
+        <span className="mh-watch">{recording && onWatch && <WatchPill rec={recording} onWatch={onWatch} />}</span>
+      </> : <>
+        <div className="mh-spacer" />
+        {recording && onWatch && <WatchPill rec={recording} onWatch={onWatch} />}
+      </>}
       <span className="mh-duration">{mins}m</span>
       <span className="mh-ago">{ago}</span>
     </div>
@@ -5573,7 +5588,7 @@ interface PgScores {
   opponent: PostGamePlayer | null;
 }
 
-function postGameOpponent(stats: PostGameStats, local: PostGamePlayer): PostGamePlayer | null {
+export function postGameOpponent(stats: PostGameStats, local: PostGamePlayer): PostGamePlayer | null {
   const role = normalizeRoleKey(local.position || "");
   if (!role) return null;
   for (const t of stats.teams) {

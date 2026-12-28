@@ -4,15 +4,16 @@
 //
 // App.tsx imports this file and this file imports from App.tsx: fine as long
 // as nothing from there is used while the module loads.
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   ChampionIcon, ChampionNameLabel, GoalEditor, GOAL_METRICS, GOAL_QUEUES, absoluteLp, analyzeChampionPool,
-  formatGoalValue, isPractice, ordinal, queueLabel, rankPostGame, roleName, suggestGoalTarget, timeAgo,
-  type GameGoal, type GoalMetric, type GoalOutcome, type LpEntry, type MatchHistoryEntry, type PostGameStats,
-  loadChampionData, settleRoles, LpLine, lpDay, lpDiff, lpRankLabel,
+  formatGoalValue, isPractice, ordinal, queueLabel, roleName, suggestGoalTarget, timeAgo,
+  type GameGoal, type GoalMetric, type GoalOutcome, type LpEntry, type MatchHistoryEntry,
+  LpLine, lpDay, lpDiff, lpRankLabel,
 } from "./App";
 import type { Tier } from "./benchmarks";
+import { useGameFacts } from "./gameFacts";
 import { WATCHABLE, reviewItems, reviewSecs, topHabit, type GameMistakes, type ReviewItem } from "./habits";
 import { PlayIcon, fmtClock, type Recording } from "./recordings";
 import "./home.css";
@@ -232,49 +233,14 @@ function HabitCard({ tracked, recordings, goal, outcomes, history, tier, onRevie
   );
 }
 
-/** Your place among the players of each game. The match history does not say,
- *  so the scoreboards are fetched from the client, once per game. Kept for when
- *  the client is not running. */
-/** Keyed by game and rank: the ranking uses the norms of the player's rank. */
-const PLACES = "fogchamp.places.v3";
-const places = new Map<string, string>((() => {
-  try { return JSON.parse(localStorage.getItem(PLACES) ?? "[]") as [string, string][]; } catch { return []; }
-})());
-function usePlaces(ids: number[], tier: Tier, offline: boolean): (id: number) => string {
-  const [, refresh] = useState(0);
-  const key = ids.join(",");
-  useEffect(() => {
-    if (offline) return;
-    let gone = false;
-    (async () => {
-      for (const id of ids) {
-        if (gone) return;
-        if (places.has(`${id}:${tier}`)) continue;
-        try {
-          const stats = await invoke<PostGameStats | null>("get_match_scoreboard", { gameId: id });
-          if (!stats) continue;
-          await loadChampionData();
-          const scores = rankPostGame(settleRoles(stats), tier);
-          const mine = [...scores].find(([p]) => p.is_local)?.[1];
-          if (!mine) continue;
-          places.set(`${id}:${tier}`, mine.mvp ? "1st, MVP" : `${ordinal(mine.rank)} of ${scores.size}`);
-          try { localStorage.setItem(PLACES, JSON.stringify([...places].slice(-50))); } catch { /* only for next time */ }
-          if (!gone) refresh(n => n + 1);
-        } catch { /* the row does without it */ }
-      }
-    })();
-    return () => { gone = true; };
-  }, [key, tier, offline]); // eslint-disable-line
-  return id => places.get(`${id}:${tier}`) ?? "";
-}
-
 function RecentGames({ offline, ownTier, history, goal, outcomes, tracked, recordingFor, onReview, onWatch, onAll }: {
   offline: boolean; ownTier: Tier; history: MatchHistoryEntry[]; goal: GameGoal | null; outcomes: GoalOutcome[]; tracked: GameMistakes[];
   recordingFor: (gameId: number) => Recording | undefined;
   onReview: (title: string, items: ReviewItem[]) => void; onWatch: (rec: Recording) => void; onAll: () => void;
 }) {
   const games = history.slice(0, RECENT);
-  const place = usePlaces(games.map(m => m.game_id), ownTier, offline);
+  const facts = useGameFacts(games.map(m => m.game_id), ownTier, offline);
+  const place = (id: number) => { const f = facts(id); return f ? f.mvp ? "1st, MVP" : `${ordinal(f.rank)} of ${f.players}` : ""; };
   if (games.length === 0) return null;
   return (
     <section className="home-card home-recent">
