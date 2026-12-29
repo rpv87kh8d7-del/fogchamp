@@ -2,6 +2,7 @@ mod advisor;
 mod build_picks;
 mod clip;
 mod config;
+mod item_texts;
 mod launch;
 mod lcu;
 mod matchups;
@@ -559,6 +560,12 @@ async fn delete_recording(id: String, app_handle: tauri::AppHandle) -> Result<()
 #[tauri::command]
 fn set_item_prices(prices: std::collections::HashMap<i64, f64>) {
     lcu::set_item_prices(prices);
+}
+
+/// Item texts with their numbers, for the tooltips.
+#[tauri::command]
+async fn get_item_texts() -> Result<std::collections::HashMap<i64, String>, String> {
+    item_texts::fetch().await
 }
 
 /// How opening a recording went, for the log.
@@ -2711,6 +2718,7 @@ pub fn run() {
             open_recordings_folder,
             log_playback,
             set_item_prices,
+            get_item_texts,
             export_clip,
             reveal_clip,
             allow_screen_recording,

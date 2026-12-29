@@ -1524,6 +1524,7 @@
 .tt-name { font-size: 13px; color: var(--accent-gold-text); }
 .tt-gold { font-size: 11px; color: var(--accent-gold-text); }
 .tt-desc { font-size: 12px; line-height: 1.45; color: var(--text-secondary); }
+.tt-desc b { font-weight: 600; color: var(--text-primary); }
 .tt-spell-meta, .tt-evolve { font-size: 11px; }
 .tt-head { display: flex; align-items: center; gap: 10px; }
 .tt-head > img { flex: none; width: 36px; height: 36px; border-radius: 8px; }

@@ -65,7 +65,7 @@ fn remember(url: &str, body: &str) {
 }
 
 /// One GET, no retries. Non-2xx is an error.
-async fn fetch_body(url: &str) -> Result<String, String> {
+pub(crate) async fn fetch_body(url: &str) -> Result<String, String> {
     let resp = http_client()
         .get(url)
         .header("User-Agent", "FogChamp/0.1")

@@ -2,7 +2,7 @@ import { PickAdvisor, type PickAdvice } from "./PickAdvisor";
 import { type ReactNode, Fragment, useEffect, useLayoutEffect, useState, useRef, useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { parseItemStats, emptyItemStats, type ItemStats } from "./itemStats";
-import { parseItemText, stripHtml } from "./itemText";
+import { NUMBER, parseItemText, stripHtml } from "./itemText";
 import { StatIcon } from "./StatIcon";
 import { IS_MAC, MINI_STATS, Settings, macBlocked, type MiniStat, type SettingsPage } from "./Settings";
 import { Segmented, Select, SectionLabel, Badge, CheckIcon, WarnIcon } from "./ui";
@@ -1744,6 +1744,16 @@ async function loadItemData() {
   } catch { return {}; }
 }
 
+/** What the items do, with the numbers Data Dragon leaves out; without it the tooltips show Data Dragon's text. */
+let itemTexts: Record<string, string> | null = null;
+let itemTextsAsked = false;
+
+function loadItemTexts() {
+  if (itemTexts || itemTextsAsked) return;
+  itemTextsAsked = true;
+  invoke<Record<string, string>>("get_item_texts").then(t => { itemTexts = t; }).catch(() => {}).finally(() => { itemTextsAsked = false; });
+}
+
 function getItemData(id: number): ItemData | null {
   return itemCache?.[id.toString()] || null;
 }
@@ -1977,7 +1987,7 @@ function ItemIcon({ id, size = 32, className }: { id: number; size?: number; cla
 
 /** An item as the shop shows it: price, stats, then each passive and active. */
 function ItemInfo({ id, item }: { id: number; item: ItemData }) {
-  const { stats, effects } = parseItemText(item.description);
+  const { stats, effects } = parseItemText(item.description, itemTexts?.[id]);
   return (
     <div className="tt-item">
       <div className="tt-head">
@@ -1994,8 +2004,8 @@ function ItemInfo({ id, item }: { id: number; item: ItemData }) {
       )}
       {effects.map((e, i) => (
         <div key={i} className="tt-effect">
-          {e.name && <span className="tt-effect-name">{e.name}{e.active && <small>Active</small>}</span>}
-          {e.text && <p className="tt-desc">{e.text}</p>}
+          {e.name && <span className="tt-effect-name">{e.name}{e.active && !e.name.startsWith("Active") && <small>Active</small>}</span>}
+          {e.text && <p className="tt-desc">{e.text.split(NUMBER).map((t, n) => n % 2 ? <b key={n}>{t}</b> : t)}</p>}
         </div>
       ))}
       {stats.length + effects.length === 0 && item.plaintext && <p className="tt-desc">{item.plaintext}</p>}
@@ -2329,6 +2339,7 @@ function App() {
       loadChampionData().then(setChampMap);
       loadRuneData().then(() => setRunesLoaded(true));
       loadItemData();
+      loadItemTexts();
     });
     return listenState(setState);
   }, []);
@@ -4208,7 +4219,7 @@ function LaneMatchups({ allies, enemies }: { allies: LiveGamePlayer[]; enemies: 
 
 function LiveGameView({ game, onViewPlayer, recording }: { game: LiveGameState; onViewPlayer?: (puuid: string) => void; recording?: boolean }) {
   const ld = game.live_data;
-  useEffect(() => { loadItemData(); }, []); // again, if it failed at startup
+  useEffect(() => { loadItemData(); loadItemTexts(); }, []); // again, if it failed at startup
   // Everyone's items at full price; nobody else's unspent gold is known.
   const allyGold = game.allies.reduce((s, p) => s + playerTotalGold(p), 0);
   const enemyGold = game.enemies.reduce((s, p) => s + playerTotalGold(p), 0);
