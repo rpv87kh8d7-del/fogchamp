@@ -26,6 +26,9 @@ pub struct UserConfig {
     /// "auto" | "gpu" | "cpu": what encodes recordings.
     #[serde(default = "default_flash_key")]
     pub video_encoder: String,
+    /// Recordings in HEVC on a Mac: a third smaller than H.264.
+    #[serde(default = "default_true")]
+    pub smaller_files: bool,
     /// The graphics card's encoder has failed here: "auto" uses the processor.
     #[serde(default)]
     pub gpu_encoder_failed: bool,

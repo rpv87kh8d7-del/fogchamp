@@ -496,6 +496,8 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review, belo
     }, playing ? FADE_PLAYING : FADE_PAUSED);
   };
   useEffect(() => { wake(); return () => clearTimeout(fade.current); }, [playing, hold]); // eslint-disable-line
+  // The page's own cursor only changes with the next mouse move on a Mac.
+  useEffect(() => { if (full && idle) invoke("hide_cursor").catch(() => {}); }, [full, idle]);
 
   // Smooth playhead: timeupdate fires only ~4 times a second.
   useEffect(() => {

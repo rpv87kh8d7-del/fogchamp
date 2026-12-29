@@ -75,6 +75,11 @@ pub fn set_visible(app: &AppHandle, visible: bool) {
     });
 }
 
+/// Hides the mouse until it moves.
+pub fn hide_cursor(app: &AppHandle) {
+    let _ = app.run_on_main_thread(|| objc2_app_kit::NSCursor::setHiddenUntilMouseMoves(true));
+}
+
 /// A CoreGraphics function by name: looked up while running, so one that Apple
 /// removes cannot stop the app from building or starting.
 fn core_graphics(name: &std::ffi::CStr) -> Option<*mut libc::c_void> {

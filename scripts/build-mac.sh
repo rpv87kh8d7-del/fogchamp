@@ -118,12 +118,18 @@ PNPM="$(node -p 'require("./package.json").packageManager.split("+")[0]')"
 # Compiled parts are kept between runs, outside the source that is replaced.
 export CARGO_TARGET_DIR="$WORK/target"
 
+# The same paths in every build, wherever the folder is. Rust separates these
+# options with the character 0x1f, so a space in the path is fine.
+export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/build"
+case "$HOME" in *" "*) ;; *) export CFLAGS="-ffile-prefix-map=$HOME=/build" ;; esac
+
 say "Building $NAME $VERSION (the first time can take 5-15 minutes)"
 npx -y "$PNPM" install --frozen-lockfile
 npx -y "$PNPM" tauri build --bundles app
 
 APP="$CARGO_TARGET_DIR/release/bundle/macos/$NAME.app"
 [ -d "$APP" ] || stop "the build finished, but $NAME.app is missing."
+if LC_ALL=C grep -rqaF "$HOME/" "$APP"; then echo "Note: the app still contains paths from this Mac."; fi
 
 # Signs it for this Mac only; no Apple account needed.
 say "Signing"

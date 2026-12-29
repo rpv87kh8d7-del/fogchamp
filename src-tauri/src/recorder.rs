@@ -5,8 +5,9 @@
 //! 35-minute game), and dropping to 1280px at 30fps only halved that.
 //! Windows: see recorder_windows.rs.
 //!
-//! H.264 rather than HEVC because WebView2 on Windows only plays HEVC with an
-//! optional extension, and recordings should play on both platforms.
+//! H.264 on Windows, because WebView2 only plays HEVC with an optional
+//! extension. HEVC on Apple silicon, a third smaller, unless the player turned
+//! `SMALLER_FILES` off or the Mac cannot do it.
 
 use crate::models::{GoldDiffPoint, KeyMoment, MatchHistoryEntry, Mistake, RecordingStatus};
 use serde::{Deserialize, Serialize};
@@ -29,6 +30,9 @@ pub struct RecordingResult {
     pub bytes: i64,
     pub duration_secs: f64,
 }
+
+/// macOS: record in HEVC (`UserConfig.smaller_files`).
+pub static SMALLER_FILES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// What `start` matches against "app name - window title" when no query is
 /// given. Unverified: confirm the game's real names with `list_windows`.
@@ -53,6 +57,8 @@ mod imp {
     /// ffmpeg's VideoToolbox encoder at 6 Mbps kept the HUD as legible as the
     /// 24 Mbps original.
     const VIDEO_BITRATE: u32 = 6_000_000;
+    /// HEVC needs about a third less for the same picture.
+    const HEVC_BITRATE: u32 = 4_000_000;
     const AUDIO_BITRATE: u32 = 128_000;
     /// A keyframe every 2s keeps seeking from an event cheap and exact.
     const KEYFRAME_SECS: u32 = 2;
@@ -267,18 +273,27 @@ mod imp {
                 .map_err(|e| format!("fragment interval: {e:?}"))?;
             // Keys are the string values of AVFoundation's AVVideo*/AV*Key
             // constants; the bridge passes the dictionary through untouched.
-            let video_settings = serde_json::json!({
-                "AVVideoCodecKey": "avc1",
-                "AVVideoWidthKey": w,
-                "AVVideoHeightKey": h,
-                "AVVideoCompressionPropertiesKey": {
-                    "AverageBitRate": VIDEO_BITRATE,
-                    "ExpectedFrameRate": FPS,
-                    "MaxKeyFrameIntervalDuration": KEYFRAME_SECS,
-                    "ProfileLevel": "H264_High_AutoLevel",
-                    "AllowFrameReordering": false,
-                },
-            });
+            let video_settings = |hevc: bool| {
+                let mut v = serde_json::json!({
+                    "AVVideoCodecKey": if hevc { "hvc1" } else { "avc1" },
+                    "AVVideoWidthKey": w,
+                    "AVVideoHeightKey": h,
+                    "AVVideoCompressionPropertiesKey": {
+                        "AverageBitRate": if hevc { HEVC_BITRATE } else { VIDEO_BITRATE },
+                        "ExpectedFrameRate": FPS,
+                        "MaxKeyFrameIntervalDuration": KEYFRAME_SECS,
+                        "AllowFrameReordering": false,
+                    },
+                });
+                if !hevc {
+                    v["AVVideoCompressionPropertiesKey"]["ProfileLevel"] = "H264_High_AutoLevel".into();
+                }
+                v
+            };
+            // Intel Macs may encode HEVC on the processor, during a game.
+            let hevc = cfg!(target_arch = "aarch64")
+                && super::SMALLER_FILES.load(Ordering::Relaxed)
+                && writer.can_apply_output_settings(&MediaType::Video, Some(&video_settings(true))).unwrap_or(false);
             let audio_settings = serde_json::json!({
                 "AVFormatIDKey": 1_633_772_320u32, // kAudioFormatMPEG4AAC ('aac ')
                 "AVSampleRateKey": 48_000,
@@ -286,7 +301,7 @@ mod imp {
                 "AVEncoderBitRateKey": AUDIO_BITRATE,
             });
             let video = writer
-                .add_input(&MediaType::Video, Some(&video_settings), None, true)
+                .add_input(&MediaType::Video, Some(&video_settings(hevc)), None, true)
                 .map_err(|e| format!("video input: {e:?}"))?;
             let audio = writer
                 .add_input(&MediaType::Audio, Some(&audio_settings), None, true)
@@ -312,12 +327,13 @@ mod imp {
                 .map_err(|e| format!("{e:?}"))?;
             stream.start_capture().map_err(|e| format!("{e:?}"))?;
             log::info!(
-                "recording {} - {} ({}x{} @{FPS}, {} Mbps) to {}",
+                "recording {} - {} ({}x{} @{FPS}, {} {} Mbps) to {}",
                 target.app_name,
                 target.title,
                 w,
                 h,
-                VIDEO_BITRATE / 1_000_000,
+                if hevc { "HEVC" } else { "H.264" },
+                if hevc { HEVC_BITRATE } else { VIDEO_BITRATE } / 1_000_000,
                 path.display()
             );
             Ok(Self { stream, sink, path: path.to_path_buf() })

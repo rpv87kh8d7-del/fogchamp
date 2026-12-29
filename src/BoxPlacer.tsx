@@ -11,9 +11,8 @@ export type Spot = [number, number];
 export const TEAM_SPOT: Spot = [1, 0.65];
 
 /** As in `place_overlay` and the overlay's own sizing: the window keeps this
- *  far from the edges, and has room for a shadow below the box. */
+ *  far from the edges. */
 const MARGIN = 10;
-const SHADOW = 28;
 
 const SAMPLES: Record<string, [string, string]> = {
   cs_min: ["7.2", "CS/min"], gold_min: ["412", "gold/min"], cs: ["164", "CS"], kda: ["5/2/7", "KDA"],
@@ -37,7 +36,7 @@ export function BoxPlacer({ stats, scale, start, recordings, onSave, onClose }: 
   useLayoutEffect(() => {
     const measure = () => {
       if (!picture.current || !box.current) return;
-      setSize({ k: picture.current.clientWidth / screen.width, w: box.current.offsetWidth * scale, h: box.current.offsetHeight * scale + SHADOW });
+      setSize({ k: picture.current.clientWidth / screen.width, w: box.current.offsetWidth * scale, h: box.current.offsetHeight * scale });
     };
     measure();
     const ro = new ResizeObserver(measure);

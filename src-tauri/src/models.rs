@@ -88,6 +88,8 @@ pub struct AppState {
     pub cue_volume: u8,
     /// "auto" | "gpu" | "cpu" (Windows).
     pub video_encoder: String,
+    /// Recordings in HEVC (macOS).
+    pub smaller_files: bool,
     pub gpu_encoder_failed: bool,
     /// Record games to disk (macOS only; off until the user opts in, since
     /// it triggers the Screen Recording permission prompt).
@@ -319,6 +321,7 @@ impl Default for AppState {
             tts_enabled: false,
             cue_volume: 100,
             video_encoder: "auto".to_string(),
+            smaller_files: true,
             gpu_encoder_failed: false,
             record_games: false,
             match_found_notify: true,

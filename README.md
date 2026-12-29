@@ -8,7 +8,7 @@
 
 ## Changes in this fork
 
-Current version: **0.29.12**. The largest changes come first; see [Version history](#version-history) for what came when.
+Current version: **0.29.13**. The largest changes come first; see [Version history](#version-history) for what came when.
 
 ### New features
 
@@ -51,6 +51,7 @@ Current version: **0.29.12**. The largest changes come first; see [Version histo
 
 | Version | Changes |
 |---|---|
+| **0.29.13** | Champion select leaves out build options with fewer than 100 games, unless everybody picks them. Recordings on Macs with Apple silicon are about a third smaller (HEVC; H.264 can be chosen in Settings). The small stats box no longer slides off the right edge or shows a line below it. The mouse pointer hides with the controls in a fullscreen recording |
 | **0.29.12** | Champion select lists the options for runes, core items, spells, start items, boots and skill order, with win rate, games and pick rate. A click puts one in the client, and it stays chosen when the build is adjusted to your lane opponent |
 | **0.29.11** | New version of the logo: the mid lane is a rising graph, your base a record button. The recording review also shows your good plays, with a switch between all, good plays and mistakes. Teasers of your really good plays after a game. The player list shows the rank everyone had when the game started |
 | **0.29.10** | The matches on Games show your lane opponent, items, place among the ten players and LP won or lost |
@@ -202,7 +203,7 @@ Built with **Tauri** (Rust) + **React** (TypeScript). Lightweight (about 4 MB to
 - **Clip export** — mark a start and an end (Set start / Set end, I / O, or ±10 s around the selected moment) and export it as an MP4 to your Downloads folder, ready to drop into Discord. The clip is copied without re-encoding, so it is instant and full quality; it starts on the keyframe up to 2 s before your mark
 - **Post-game card** — Watch, Keep or Delete right after the game; it opens at your best moment
 - **Library** — in the lobby, with disk usage, a Kept tab, delete with undo, and a Watch button on match history rows that were recorded
-- **Storage** — 1080p60 H.264 at 6 Mbps with AAC audio, about 1.6 GB per 35-minute game, encoded on the GPU. On Windows it can also be encoded on the processor, at 720p and 30 fps. The last 10 games are kept automatically; kept recordings are never deleted. Recording is skipped when less than 4 GB of disk is free. On macOS, if the app quits mid-game the video is still playable up to the last 10 seconds
+- **Storage** — 1080p60 H.264 at 6 Mbps with AAC audio, about 1.6 GB per 35-minute game, encoded on the GPU. On Macs with Apple silicon HEVC at 4 Mbps, about 1.1 GB; H.264 can be chosen in Settings. On Windows it can also be encoded on the processor, at 720p and 30 fps. The last 10 games are kept automatically; kept recordings are never deleted. Recording is skipped when less than 4 GB of disk is free. On macOS, if the app quits mid-game the video is still playable up to the last 10 seconds
 - **macOS** — needs macOS 13 or later and the Screen Recording permission (asked when you turn it on)
 - **Windows (beta)** — Windows Graphics Capture + Media Foundation. Records the game window with only the game's own audio, so voice chat and music stay out (Windows 10 2004 or later; older versions record all system audio). Use **Borderless** or **Windowed** display mode: exclusive Fullscreen may produce no video
 

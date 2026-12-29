@@ -371,6 +371,8 @@ interface AppState {
   tts_enabled: boolean;
   cue_volume: number;
   video_encoder: string;
+  /** Recordings in HEVC (macOS). */
+  smaller_files?: boolean;
   gpu_encoder_failed: boolean;
   record_games: boolean;
   match_found_notify: boolean;
@@ -2410,8 +2412,22 @@ function SettingsMenu({ state, open, setOpen, onError, onPlace }: {
           {state.recording_supported && (
             <div className="settings-group">
               <h4 className="q-label">Recording</h4>
-              <Toggle label="Record games" hint="Keeps the last 10 · about 1.6 GB each"
+              <Toggle label="Record games" hint={`Keeps the last 10 · about ${navigator.userAgent.includes("Mac") && state.smaller_files !== false ? "1.1" : "1.6"} GB each`}
                 checked={state.record_games} onChange={() => set("set_record_games", { enabled: !state.record_games })} />
+              {state.record_games && navigator.userAgent.includes("Mac") && (
+                <>
+                  <div className="settings-row">
+                    <span className="settings-row-label">Video format</span>
+                    <Select label="Video format" value={state.smaller_files === false ? "h264" : "hevc"}
+                      options={[{ value: "hevc", label: "HEVC" }, { value: "h264", label: "H.264" }]}
+                      onChange={(v) => set("set_smaller_files", { enabled: v === "hevc" })} />
+                  </div>
+                  <p className="settings-note">
+                    {state.smaller_files === false ? "Bigger files that play almost everywhere. Used from the next game."
+                      : "About a third smaller. Some older PCs and browsers can't play the clips. Used from the next game."}
+                  </p>
+                </>
+              )}
               {state.record_games && navigator.userAgent.includes("Windows") && (
                 <>
                   <div className="settings-row">
@@ -6331,8 +6347,12 @@ function MatchupNote({ matchup }: { matchup: MatchupAdjustment }) {
 /** Games as played by others with this option: 85, 3.3k, 35k. */
 const shortCount = (n: number) => n < 1000 ? `${n}` : `${(n / 1000).toFixed(n < 9950 ? 1 : 0)}k`;
 
-/** Under this many games a win rate is mostly luck, so it gets no colour. */
+/** Under this many games a win rate is mostly luck: such an option is left out,
+ *  or shown without colour when it is the one in use, suggested or the one
+ *  everybody picks. */
 const FEW_GAMES = 100;
+/** Shown as 100%. */
+const EVERYBODY = 0.995;
 
 type BuildCategory = "runes" | "core" | "spells" | "starter" | "boots" | "skills";
 interface BuildChoice {
@@ -6435,13 +6455,15 @@ function BuildCard({ build, suggested, alternatives, matchup, championId, runesL
     return () => clearTimeout(t);
   }, [writing]);
 
-  /** OP.GG's options, after the suggestion when that is not one of them. */
+  /** OP.GG's options with enough games, after the suggestion when that is not
+   *  one of them. */
   function choices<O extends { win_rate: number; pick_rate: number; games: number }, V>(
     options: O[] | undefined, value: (o: O) => V, now: V | null, own: V | null, body: (v: V) => ReactNode, name: (v: V) => string,
   ): BuildChoice[] {
     const same = (a: V | null, b: V | null) => JSON.stringify(a) === JSON.stringify(b);
     const list: BuildChoice[] = (options ?? []).map((o, index) =>
-      ({ index, body: body(value(o)), name: name(value(o)), stats: o, on: same(value(o), now) }));
+      ({ index, body: body(value(o)), name: name(value(o)), stats: o, on: same(value(o), now) }))
+      .filter((c, i) => c.on || c.stats.games >= FEW_GAMES || c.stats.pick_rate >= EVERYBODY || same(value(options![i]), own));
     const empty = own === null || (Array.isArray(own) && own.length === 0);
     if (!empty && !(options ?? []).some(o => same(value(o), own)))
       list.unshift({ index: null, body: body(own), name: name(own), stats: null, on: same(own, now) });
@@ -6631,9 +6653,9 @@ function OverlayApp() {
     let last = "";
     const fit = () => {
       // The rect includes the scale transform. + room for the cards' drop
-      // shadow below the last card.
+      // shadow below the last card; the small box has none.
       const r = el.getBoundingClientRect();
-      const h = Math.ceil(r.height) + Math.ceil(28 * (full ? ovScale : 1));
+      const h = Math.ceil(r.height) + (full ? Math.ceil(28 * ovScale) : 0);
       const w = Math.ceil(r.width);
       const key = `${w}x${h}`;
       if (key === last) return;

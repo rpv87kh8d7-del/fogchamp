@@ -180,7 +180,7 @@
   background: linear-gradient(0deg, rgba(5,8,11,.94) 0%, rgba(5,8,11,.86) 72%, rgba(5,8,11,0) 100%);
 }
 /* Only watching: the controls fade. */
-.rec-player.is-idle { cursor: none; }
+.rec-player.is-idle, .rec-player.is-idle * { cursor: none !important; }
 .is-full :is(.rec-player-head, .rec-review, .rec-side, .rec-controls, .rec-clip, .rec-timeline, .rec-axis, .rec-track-mk, .rec-track-lane) { transition: opacity .25s ease; }
 .is-full .rec-bottom::before { transition: opacity .25s ease; }
 .is-idle :is(.rec-player-head, .rec-review, .rec-side, .rec-controls, .rec-clip), .is-idle .rec-bottom::before { opacity: 0; transition-duration: .6s; }
