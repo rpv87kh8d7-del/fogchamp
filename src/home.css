@@ -34,24 +34,35 @@
 .home-pick-rate strong { display: block; font-size: 17px; line-height: 1.3; font-variant-numeric: tabular-nums; }
 
 .home-lp { flex: 1 1 340px; display: flex; flex-direction: column; }
-.home-lp-rank { margin: 5px 0 2px; font-size: 26px; line-height: 1.25; font-weight: 700; font-variant-numeric: tabular-nums; }
+.home-lp-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: -5px 0 5px; }
+.home-lp-rank { display: flex; align-items: baseline; margin: 5px 0 2px; font-size: 26px; line-height: 1.25; font-weight: 700; font-variant-numeric: tabular-nums; }
+.home-lp-rank img { flex: none; align-self: center; margin: -6px 7px -6px -5px; object-fit: contain; }
 .home-lp-rank span { margin-left: 8px; font-size: 14px; font-weight: 600; color: var(--text-secondary); }
 .home-lp .lp-diff { font-size: 13px; }
 .home-lp p { margin: 0; }
 .home-lp .lp-line { flex: 1 0 160px; height: auto; margin-top: 16px; }
-.home-lp-axis { display: flex; justify-content: space-between; padding-top: 8px; font-size: 12px; color: var(--text-secondary); }
 
 .home-picks-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 36px; padding-top: 14px; padding-bottom: 14px; }
+.home-today { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 36px; padding-top: 14px; padding-bottom: 14px; }
+.home-today h2, .home-picks-row h2 { min-width: 150px; }
+.home-today > div { flex: 1 1 110px; min-width: 0; font-variant-numeric: tabular-nums; }
+.home-today > .home-today-best { flex-basis: 150px; display: flex; align-items: center; gap: 12px; }
+.home-today-best .champ-icon { border-radius: 10px; }
+.home-today .is-up { color: var(--positive); }
+.home-today .is-down { color: var(--negative); }
 .home-pick-slim { flex: 1 1 180px; display: flex; align-items: center; gap: 12px; min-width: 0; }
 .home-pick-slim .champ-icon { border-radius: 10px; }
 
 /* Below your rank's average: numbers, with the tips on a click. */
-.home-gaps { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 36px; padding-top: 16px; padding-bottom: 16px; }
-.home-gaps-head { flex: 0 1 190px; }
-.home-gaps > p { margin: 0; }
-.home-gap { flex: 1 1 150px; min-width: 0; }
-.home-gap-values { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.home-gap-values strong { font-size: 17px; color: var(--text-primary); }
+.home-gaps { padding-top: 12px; padding-bottom: 18px; }
+.home-gaps-head { display: flex; flex-wrap: wrap; align-items: center; min-height: 32px; gap: 4px 14px; margin-bottom: 8px; }
+.home-gaps-head .home-link { margin-left: auto; padding: 0; }
+.home-gaps-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px 24px; }
+.home-gap { min-width: 0; font-variant-numeric: tabular-nums; }
+.home-gap-values { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 1px 0; font-size: 13px; color: var(--text-secondary); }
+.home-gap-values strong { font-size: 20px; line-height: 1.35; color: var(--text-primary); }
+.home-gap .is-up { color: var(--positive); }
+.home-gap .is-down { color: var(--negative); }
 .home-gap p { margin: 6px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
 
 .home-habit { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; background: var(--surface-3); }
@@ -105,6 +116,8 @@ span.home-game-review { text-align: center; }
 
 /* Home / Games, in the title bar. */
 .home-tabs { margin-left: 18px; }
+.home-tabs button { white-space: nowrap; }
+@media (max-width: 720px) { .header:has(.home-tabs) .app-title { display: none; } }
 @media (max-width: 1060px) { .header:has(.home-tabs) .header-phase { display: none; } }
 .home-week { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
 

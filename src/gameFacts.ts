@@ -4,7 +4,7 @@
 //
 // App.tsx and this file import from each other: use nothing from there while
 // the module loads.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { loadChampionData, postGameOpponent, rankPostGame, settleRoles, type PostGameStats } from "./App";
 import type { Tier } from "./benchmarks";
@@ -30,7 +30,7 @@ const facts = new Map<string, GameFacts>((() => {
 const asked = new Map<string, Promise<void>>();
 
 async function load(id: number, tier: Tier) {
-  const stats = await invoke<PostGameStats | null>("get_match_scoreboard", { gameId: id });
+  const stats = await invoke<PostGameStats | null>("get_match_board", { gameId: id });
   if (!stats) return;
   await loadChampionData();
   const settled = settleRoles(stats);
@@ -45,22 +45,34 @@ async function load(id: number, tier: Tier) {
   try { localStorage.setItem(KEY, JSON.stringify([...facts].slice(-KEEP))); } catch { /* only for next time */ }
 }
 
-/** Fills in one game after the other. `offline`: the client is not running. */
-export function useGameFacts(ids: number[], tier: Tier, offline: boolean): (id: number) => GameFacts | undefined {
+/** Games asked for at the same time. */
+const AT_ONCE = 5;
+
+/** Fills in the games in the order of `ids`. Only the first `shown` are on
+ *  screen: the rest are fetched ahead, so they are there when the list grows.
+ *  `offline`: the client is not running. */
+export function useGameFacts(ids: number[], shown: number, tier: Tier, offline: boolean): (id: number) => GameFacts | undefined {
   const [, refresh] = useState(0);
+  const onScreen = useRef<Set<number>>(new Set());
+  onScreen.current = new Set(ids.slice(0, shown));
   const key = ids.join(",");
   useEffect(() => {
     if (offline) return;
     let gone = false;
+    const get = async (id: number) => {
+      const k = `${id}:${tier}`;
+      let job = asked.get(k);
+      if (!job) { job = load(id, tier).catch(() => { /* the row does without it */ }).finally(() => asked.delete(k)); asked.set(k, job); }
+      await job;
+      if (!gone && facts.has(k) && onScreen.current.has(id)) refresh(n => n + 1);
+    };
     (async () => {
-      for (const id of ids) {
-        if (gone) return;
-        const k = `${id}:${tier}`;
-        if (facts.has(k)) continue;
-        let job = asked.get(k);
-        if (!job) { job = load(id, tier).catch(() => { /* the row does without it */ }).finally(() => asked.delete(k)); asked.set(k, job); }
-        await job;
-        if (!gone && facts.has(k)) refresh(n => n + 1);
+      // Twice: the client turns some down when it is busy.
+      for (let round = 0; round < 2 && !gone; round++) {
+        const queue = ids.filter(id => !facts.has(`${id}:${tier}`));
+        await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+          for (let id = queue.shift(); id !== undefined && !gone; id = queue.shift()) await get(id);
+        }));
       }
     })();
     return () => { gone = true; };

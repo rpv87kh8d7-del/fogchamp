@@ -1438,7 +1438,39 @@ pub async fn get_game_lineup(creds: &LcuCredentials, game_id: i64) -> Result<Vec
 }
 
 /// Fetch details for a past match by game ID.
+/// A past match with everything the post-game screen shows.
 pub async fn get_match_details(creds: &LcuCredentials, game_id: i64) -> Result<PostGameStats, String> {
+    let (mut out, parts) = get_match_board(creds, game_id).await?;
+    let ranks = ranks_of(creds, out.teams.iter().flat_map(|t| &t.players).map(|p| p.puuid.clone()));
+    let (ranks, timeline) = tokio::join!(ranks, get_match_timeline(creds, game_id, &parts));
+    for p in out.teams.iter_mut().flat_map(|t| &mut t.players) {
+        if let Some(rank) = ranks.get(&p.puuid) { p.rank = rank.clone(); }
+    }
+    // Best-effort: a missing timeline just leaves the chart and the phases
+    // hidden, it must not fail the whole match view.
+    match timeline {
+        Ok(t) => t.apply_to(&mut out),
+        Err(e) => info!("Match timeline unavailable for {}: {}", game_id, e),
+    }
+    Ok(out)
+}
+
+/// Today's rank of each player, all looked up at the same time.
+async fn ranks_of(creds: &LcuCredentials, puuids: impl Iterator<Item = String>) -> std::collections::HashMap<String, String> {
+    let lookups: Vec<_> = puuids.filter(|p| !p.is_empty()).map(|puuid| {
+        let creds = creds.clone();
+        tokio::spawn(async move { let rank = get_player_rank(&creds, &puuid).await; (puuid, rank) })
+    }).collect();
+    let mut ranks = std::collections::HashMap::new();
+    for lookup in lookups {
+        if let Ok((puuid, rank)) = lookup.await { ranks.insert(puuid, rank); }
+    }
+    ranks
+}
+
+/// The scoreboard alone, without the players' ranks and the timeline: two
+/// lookups instead of thirteen, for lists of games.
+pub async fn get_match_board(creds: &LcuCredentials, game_id: i64) -> Result<(PostGameStats, MatchParticipants), String> {
     let client = lcu_client();
     let resp = client
         .get(lcu_url(creds, &format!("/lol-match-history/v1/games/{}", game_id)))
@@ -1520,19 +1552,12 @@ pub async fn get_match_details(creds: &LcuCredentials, game_id: i64) -> Result<P
                 .cloned()
                 .unwrap_or_else(|| ("Unknown".to_string(), String::new()));
 
-            // Fetch rank for this player
-            let rank = if !puuid.is_empty() {
-                get_player_rank(creds, &puuid).await
-            } else {
-                String::new()
-            };
-
             let mut player = PostGamePlayer {
                 champion_id: p.get("championId").and_then(|v| v.as_i64()).unwrap_or(0),
                 summoner_name: name,
                 position,
-                rank,
-                puuid: puuid.clone(),
+                rank: String::new(),
+                puuid,
                 is_local: my_pid == Some(pid),
                 kills, deaths, assists, total_damage, gold_earned, cs, vision_score,
                 physical_damage: stat_i64(stats, &["physicalDamageDealtToChampions"]),
@@ -1608,14 +1633,8 @@ pub async fn get_match_details(creds: &LcuCredentials, game_id: i64) -> Result<P
     // Sort teams: winning team first
     teams.sort_by(|a, b| b.is_winner.cmp(&a.is_winner));
 
-    let mut out = PostGameStats { teams, game_duration_secs, game_id, gold_timeline: vec![], death_events: vec![], mistakes: vec![] };
-    // Best-effort: a missing timeline just leaves the chart and the phases
-    // hidden, it must not fail the whole match view.
-    match get_match_timeline(creds, game_id, &parts).await {
-        Ok(t) => t.apply_to(&mut out),
-        Err(e) => info!("Match timeline unavailable for {}: {}", game_id, e),
-    }
-    Ok(out)
+    let out = PostGameStats { teams, game_duration_secs, game_id, gold_timeline: vec![], death_events: vec![], mistakes: vec![] };
+    Ok((out, parts))
 }
 
 /// Objectives per team from the match details, with whether the team won.

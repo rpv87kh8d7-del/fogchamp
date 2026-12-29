@@ -1,19 +1,21 @@
 // The home screen between games: one goal, your LP, what to play, the mistake that
 // keeps coming back, the last few games, and what is below your rank's average.
-// All champions and the tips open on a click; the full history is on Games.
+// All champions and the tips open on a click; the rest is on Match history.
 //
 // App.tsx imports this file and this file imports from App.tsx: fine as long
 // as nothing from there is used while the module loads.
 import { useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
-  ChampionIcon, ChampionNameLabel, GoalEditor, GOAL_METRICS, GOAL_QUEUES, absoluteLp, analyzeChampionPool,
+  ChampionIcon, ChampionNameLabel, GoalEditor, GOAL_METRICS, GOAL_QUEUES, analyzeChampionPool,
   formatGoalValue, isPractice, ordinal, queueLabel, roleName, suggestGoalTarget, timeAgo,
   type GameGoal, type GoalMetric, type GoalOutcome, type LpEntry, type MatchHistoryEntry,
-  ChampionPool, LpLine, RankGaps, lpDay, lpDiff, lpRankLabel,
+  ChampionPool, RankEmblem, RankGaps, lpDay, lpDiff, lpRankLabel,
 } from "./App";
 import type { Tier } from "./benchmarks";
 import { useGameFacts } from "./gameFacts";
+import { LpLine } from "./LpLine";
+import { Segmented } from "./ui";
 import { WATCHABLE, reviewItems, reviewSecs, topHabit, type GameMistakes, type ReviewItem, type ReviewShow } from "./habits";
 import { PlayIcon, fmtClock, type Recording } from "./recordings";
 import "./home.css";
@@ -173,20 +175,68 @@ function PlayThese({ history, row, onAll }: { history: MatchHistoryEntry[]; row:
   );
 }
 
+const DAY_MS = 86400e3;
+const LP_PERIODS = {
+  day: { ms: DAY_MS, label: "24h", title: "Last 24 hours", text: "in the last 24 hours", start: "24 hours ago" },
+  week: { ms: 7 * DAY_MS, label: "1W", title: "Last week", text: "in the last week", start: "1 week ago" },
+  month: { ms: 30 * DAY_MS, label: "1M", title: "Last month", text: "in the last month", start: "1 month ago" },
+  all: { ms: Infinity, label: "All", title: "Everything the app has recorded", text: "", start: "" },
+} as const;
+type LpPeriod = keyof typeof LP_PERIODS;
+const LP_PERIOD_KEY = "fogchamp.lp.period";
+const savedPeriod = (): LpPeriod => {
+  try { const p = localStorage.getItem(LP_PERIOD_KEY); return p && p in LP_PERIODS ? p as LpPeriod : "all"; } catch { return "all"; }
+};
+
+/** Where the readings from `since` on start: at the one before them, so the
+ *  first game counts too. `cut`: there is such an earlier one. */
+function lpWindow(history: LpEntry[], since: number): { from: number; cut: boolean } {
+  const i = history.findIndex(e => e.timestamp >= since);
+  return i === 0 ? { from: 0, cut: false } : { from: (i < 0 ? history.length : i) - 1, cut: true };
+}
+
+/** "at 14:32" for today, else "on 27 Dec". */
+function lpWhen(e: LpEntry): string {
+  const d = new Date(e.timestamp);
+  return d.toDateString() === new Date().toDateString()
+    ? `at ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}` : `on ${lpDay(e)}`;
+}
+
 function LpCard({ history }: { history: LpEntry[] }) {
-  const last = history[history.length - 1];
-  const diff = lpDiff(history);
+  const [period, setPeriod] = useState(savedPeriod);
+  // While you point at the graph, the text above it is about that reading.
+  const [pointed, setPointed] = useState<number | null>(null);
+  const { ms, text, start } = LP_PERIODS[period];
+  const { from, cut } = lpWindow(history, Date.now() - ms);
+  const readings = history.slice(from);
+  const at = pointed !== null && pointed < readings.length ? pointed : null;
+  const shown = readings[at ?? readings.length - 1];
+  const before = at === null ? readings[0] : history[from + at - 1];
+  const diff = before ? lpDiff([before, shown]) : null;
+  const pick = (p: LpPeriod) => {
+    setPeriod(p);
+    setPointed(null);
+    try { localStorage.setItem(LP_PERIOD_KEY, p); } catch { /* only not remembered */ }
+  };
   return (
     <section className="home-card home-lp" aria-label="LP progress">
-      <h2>LP progress</h2>
-      <div className="home-lp-rank">{lpRankLabel(last)}<span>{last.lp} LP</span></div>
-      {history.length < 2 ? <p className="home-sub">The line starts with your next ranked solo game.</p> : (
+      <div className="home-lp-head">
+        <h2>LP progress</h2>
+        {history.length > 1 && (
+          <Segmented size="sm" label="Period" value={period} onChange={pick}
+            options={(Object.keys(LP_PERIODS) as LpPeriod[]).map(p => ({ value: p, label: LP_PERIODS[p].label, title: LP_PERIODS[p].title }))} />
+        )}
+      </div>
+      <div className="home-lp-rank"><RankEmblem rank={shown.tier} size={42} />{lpRankLabel(shown)}<span>{shown.lp} LP</span></div>
+      {history.length < 2 ? <p className="home-sub">The line starts with your next ranked solo game.</p>
+        : readings.length < 2 ? <p className="home-sub">No ranked solo games {text}.</p> : (
         <div className="home-sub">
-          {diff === 0 ? "Same as" : <><strong className={`lp-diff ${diff > 0 ? "is-up" : "is-down"}`}>{diff > 0 ? "+" : "−"}{Math.abs(diff)} LP</strong> since</>} {lpDay(history[0])}
+          {diff !== null && diff !== 0 && <><strong className={`lp-diff ${diff > 0 ? "is-up" : "is-down"}`}>{diff > 0 ? "+" : "−"}{Math.abs(diff)} LP</strong>{" "}</>}
+          {at !== null ? (diff ? lpWhen(shown) : lpDay(shown))
+            : cut ? `${diff === 0 ? "No change " : ""}${text}` : `${diff === 0 ? "Same as" : "since"} ${lpDay(history[0])}`}
         </div>
       )}
-      <LpLine history={history} />
-      <div className="home-lp-axis"><span>{history.length < 2 ? "" : lpDay(history[0])}</span><span>Now</span></div>
+      <LpLine history={readings} at={at} onPoint={setPointed} start={cut ? start : lpDay(readings[0])} />
     </section>
   );
 }
@@ -237,13 +287,54 @@ function HabitCard({ tracked, recordings, goal, outcomes, history, tier, onRevie
   );
 }
 
+/** Today's games in one row; nothing before the first one. */
+function Today({ history, lp }: { history: MatchHistoryEntry[]; lp: LpEntry[] }) {
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  const games = history.filter(m => m.timestamp >= midnight && m.duration_secs > 60);
+  if (games.length === 0) return null;
+  const wins = games.filter(m => m.win).length;
+  const change = games.findIndex(m => m.win !== games[0].win);
+  const streak = change < 0 ? games.length : change;
+  const readings = lp.slice(lpWindow(lp, midnight).from);
+  const lpToday = readings.length > 1 ? lpDiff(readings) : null;
+  const kda = (m: MatchHistoryEntry) => (m.kills + m.assists) / Math.max(1, m.deaths);
+  const best = games.reduce((a, b) => kda(b) > kda(a) ? b : a);
+  const mins = Math.round(games.reduce((s, m) => s + m.duration_secs, 0) / 60);
+  return (
+    <section className="home-card home-today">
+      <h2>Today</h2>
+      <div>
+        <div className="home-strong">{games.length} {games.length === 1 ? "game" : "games"}</div>
+        <div className="home-sub">{mins >= 60 && `${Math.floor(mins / 60)}h `}{mins % 60}m played{mins > 300 && ", consider a break"}</div>
+      </div>
+      <div>
+        <div className="home-strong">{wins}W {games.length - wins}L</div>
+        <div className="home-sub">{streak > 1 && streak < games.length ? `${streak} ${games[0].win ? "wins" : "losses"} in a row` : `${Math.round((wins / games.length) * 100)}% won`}</div>
+      </div>
+      {lpToday !== null && (
+        <div>
+          <div className={`home-strong ${lpToday > 0 ? "is-up" : lpToday < 0 ? "is-down" : ""}`}>{lpToday > 0 ? "+" : lpToday < 0 ? "−" : ""}{Math.abs(lpToday)} LP</div>
+          <div className="home-sub">ranked solo</div>
+        </div>
+      )}
+      <div className="home-today-best">
+        <ChampionIcon championId={best.champion_id} size={40} />
+        <div>
+          <div className="home-strong">{best.kills} / {best.deaths} / {best.assists}</div>
+          <div className="home-sub">{games.length > 1 ? "best KDA" : "KDA"}</div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function RecentGames({ offline, ownTier, history, goal, outcomes, tracked, recordingFor, onReview, onWatch, onAll }: {
   offline: boolean; ownTier: Tier; history: MatchHistoryEntry[]; goal: GameGoal | null; outcomes: GoalOutcome[]; tracked: GameMistakes[];
   recordingFor: (gameId: number) => Recording | undefined;
   onReview: (title: string, items: ReviewItem[], show?: ReviewShow) => void; onWatch: (rec: Recording) => void; onAll: () => void;
 }) {
   const games = history.slice(0, RECENT);
-  const facts = useGameFacts(games.map(m => m.game_id), ownTier, offline);
+  const facts = useGameFacts(history.map(m => m.game_id), RECENT, ownTier, offline);
   const place = (id: number) => { const f = facts(id); return f ? f.mvp ? "1st, MVP" : `${ordinal(f.rank)} of ${f.players}` : ""; };
   if (games.length === 0) return null;
   return (
@@ -309,6 +400,7 @@ export function Home({ offline, history, lp, goal, outcomes, tracked, tier, ownT
   const onAllChampions = hasPool && !allChampions ? () => setAllChampions(true) : undefined;
   return (
     <div className="home">
+      <Today history={sorted} lp={lp} />
       <div className="home-top">
         <NextGoal goal={goal} outcomes={outcomes} history={sorted} tracked={tracked} tier={tier} editing={editing} onEditing={setEditing} />
         {ranked ? <LpCard history={lp} /> : <PlayThese history={sorted} row={false} onAll={onAllChampions} />}
@@ -323,16 +415,10 @@ export function Home({ offline, history, lp, goal, outcomes, tracked, tier, ownT
   );
 }
 
-const WEEK_MS = 7 * 24 * 3600 * 1000;
 
 /** LP won or lost in the last seven days, or null without two readings. */
 export function weekLp(history: LpEntry[]): number | null {
   if (history.length < 2) return null;
-  const sorted = [...history].sort((a, b) => a.timestamp - b.timestamp);
-  const since = Date.now() - WEEK_MS;
-  const last = sorted[sorted.length - 1];
-  if (last.timestamp < since) return null;
-  const first = [...sorted].reverse().find(e => e.timestamp < since) ?? sorted[0];
-  const abs = (e: LpEntry) => absoluteLp(e.tier, e.rank, e.lp);
-  return first === last ? null : abs(last) - abs(first);
+  const week = history.slice(lpWindow(history, Date.now() - LP_PERIODS.week.ms).from);
+  return week.length < 2 ? null : lpDiff(week);
 }

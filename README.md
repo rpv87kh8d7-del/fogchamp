@@ -4,11 +4,19 @@
 
 > **Fork** of [ishtartec/query-lol-desktop](https://github.com/ishtartec/query-lol-desktop) (QueryLoL, forked from v0.28.0; MIT). Called FogChamp since 0.29.0. The changes are listed first; the rest of this README describes the app as a whole.
 
-<img src="screenshots/post-game.png" width="760" alt="The post-game summary: score and objectives, four score cards against the lane opponent, scoreboard, mistakes, damage and the gold graph">
+<img src="screenshots/home.png" width="760" alt="Home: today's games, the goal for the next game, the LP graph, recent games with the opponent, and your numbers against the average of your rank">
+
+| Champion select | Match history |
+|---|---|
+| <img src="screenshots/champ-select.png" width="420" alt="Champion select: runes, items, spells and skill order with win rate, games and pick rate, and the plan for your lane"> | <img src="screenshots/match-history.png" width="420" alt="Match history: opponent, items, place among the ten players and LP for each game"> |
+| **Post-game summary** | **Item tooltip** |
+| <img src="screenshots/post-game.png" width="420" alt="The post-game summary: score and objectives, four score cards against the lane opponent, scoreboard, mistakes, damage and the gold graph"> | <img src="screenshots/item-tooltip.png" width="420" alt="An item with its price, stats and passives"> |
+
+The player and the games in the pictures are invented.
 
 ## Changes in this fork
 
-Current version: **0.29.14**. The largest changes come first; see [Version history](#version-history) for what came when.
+Current version: **0.29.15**. The largest changes come first; see [Version history](#version-history) for what came when.
 
 ### New features
 
@@ -22,7 +30,7 @@ Current version: **0.29.14**. The largest changes come first; see [Version histo
 8. **Smaller additions.** Rune pages named `Fog: Ahri vs Sylas`, a button to reapply the build in champ select, version and build number in Settings, and a log file (`%APPDATA%\app.fogchamp.desktop\logs\fogchamp.log`).
 9. **Pick advisor.** Suggests champions from the lane matchup, your mastery and what the team lacks, and says when a champion you know does better than the one you hover. Adapted from [victorcarmo2003's fork](https://github.com/victorcarmo2003/query-lol-desktop) (MIT).
 10. **Small stats box.** Your own numbers on screen during the game, without TAB: CS and gold per minute, KDA, kill participation, vision or your goal. Pick which, and where.
-11. **New home screen.** One goal for the next game, which champions to play, your LP graph, your most common mistake and your last games. It shows the last player's games when the client is not running, with a button to start League. The rest is under Games and Progress.
+11. **New home screen.** One goal for the next game, today's games, which champions to play, your LP graph, your most common mistake, your last games with the opponent, and your numbers against the average of your rank. It shows the last player's games when the client is not running, with a button to start League. All games and recordings are under Match history.
 12. **Short review.** Plays only the deaths and mistakes of a recording, one after the other, or the same mistake across games.
 13. **Recurring mistakes.** The app remembers what went wrong in each ranked or normal game it followed, and shows what keeps coming back. Dying with over 1,300 gold can now be a goal.
 14. **Copy for Claude.** A button on the post-game summary copies the game as text with a question, to paste into Claude or another AI for a short review. The app does the comparisons, nothing is sent automatically, and other players' names are left out.
@@ -51,11 +59,12 @@ Current version: **0.29.14**. The largest changes come first; see [Version histo
 
 | Version | Changes |
 |---|---|
+| **0.29.15** | New LP graph: one clean line in the colour of your rank, with a line for your next promotion; point at it to see each game, or show the last 24 hours, week or month. Item tooltips show the price, one stat per line with the game's icon, and each passive or active under its name. Today's games are now on Home, and the comparison with your rank shows every number, one role at a time. The Games page is called Match history, and its opponents, items and places load much faster |
 | **0.29.14** | The Progress page is gone: all your champions and the comparison with your rank's average are on Home. Recent games show who you played against (the enemy jungler when you jungle). Removed the respawn countdown on the TAB overlay and the ward tips in champion select |
 | **0.29.13** | Champion select leaves out build options with fewer than 100 games, unless everybody picks them. Recordings on Macs with Apple silicon are about a third smaller (HEVC; H.264 can be chosen in Settings). The small stats box no longer slides off the right edge or shows a line below it. The mouse pointer hides with the controls in a fullscreen recording |
 | **0.29.12** | Champion select lists the options for runes, core items, spells, start items, boots and skill order, with win rate, games and pick rate. A click puts one in the client, and it stays chosen when the build is adjusted to your lane opponent |
 | **0.29.11** | New version of the logo: the mid lane is a rising graph, your base a record button. The recording review also shows your good plays, with a switch between all, good plays and mistakes. Teasers of your really good plays after a game. The player list shows the rank everyone had when the game started |
-| **0.29.10** | The matches on Games show your lane opponent, items, place among the ten players and LP won or lost |
+| **0.29.10** | The games in the match history show your lane opponent, items, place among the ten players and LP won or lost |
 | **0.29.9** | Recordings: volume and mute (`M`), kept for next time. In fullscreen the gold lead stays below the video, small, while everything else fades. The small stats box can stand anywhere: drag it on a picture from your own recording (gear → *Place it on a picture of your game*) |
 | **0.29.8** | The TAB overlay can be made up to 200%, and stands in two columns when one would be taller than the screen. On a Mac it is 150% unless you pick another size |
 | **0.29.7** | The small stats box and the TAB overlay are no longer cut off when enlarged. macOS: the overlay is over fullscreen League from the start, without the thin frame around it |
@@ -118,11 +127,11 @@ Built with **Tauri** (Rust) + **React** (TypeScript). Lightweight (about 4 MB to
 - **Auto-apply summoner spells** — sets the recommended spell pair
 - **Rune page name** — the page is named after your champion (`Fog: Ahri`), and `Fog: Ahri vs Sylas` when its runes were adjusted to your lane opponent. Before writing it the app replaces its own earlier page, and only deletes one of yours when every page slot is full
 - **Auto-apply item sets** — writes one item set per champion, titled with the champion, the skill priority and the first three levels (e.g. `Ahri (FogChamp) · Q > E > W · Q-E-W`, so it shows in the in-game shop): starter items, boots (most played first), core build with win and pick rate, items vs the enemy team (once three enemies are picked), up to two alternative cores, situational items from the champion's own item pool, and consumables & wards. The set is ranked to show first in the shop. Your own item sets are kept: the app reads the account's sets first and only replaces its own set for that champion (recognised by the uid it gives its sets, not by title), and writes nothing if that read fails
-- **Alternative builds** — up to 3 options per category (runes, spells, items) with win rate and pick rate, switchable via tabs
+- **Build options** — up to 3 options per part (runes, spells, items, skill order) with win rate, games and pick rate. Click one and it is written to the client
 - **Matchup-adjusted build** — OP.GG's default build is an average over every game against every opponent. Once your lane opponent is known, FogChamp also fetches the build filtered to that exact matchup and adjusts boots, starter, keystone and core items where players clearly build differently. Malphite into Sylas swaps Sunfire Aegis for Hollow Radiance (picked in 3% of all Malphite games but 73% against Sylas) and Plated Steelcaps for Mercury's Treads. A "vs" card lists each shift with both shares, and auto-apply re-applies the adjusted build. A change needs a shift of at least 10 points that is also well outside sampling noise, on matchups with 500+ games, because the matchup's most-played build often flips by chance. Top, jungle and mid only: across 48 measured matchups, bot-lane builds did not change with the lane opponent
 - **Skill order** — color-coded priority (Q/W/E/R) plus the full level-by-level order for levels 1-15, with evolution badges on the levels where champions like Kha'Zix pick one
 - **Ability details** — hover any skill pip for that ability's in-game preview clip, name, description, and per-rank cooldown / cost / range
-- **Item & rune tooltips** — hover any icon to see name, description, and gold cost
+- **Item & rune tooltips** — hover any icon: items show price, stats and each passive or active, runes their description
 - Manual "Apply" button when auto-apply is disabled
 
 ### Champion Select — Drafting Intelligence
@@ -132,7 +141,6 @@ Built with **Tauri** (Rust) + **React** (TypeScript). Lightweight (about 4 MB to
 - **Team composition callouts** — analyzes your team's traits (engage / frontline / peel / scaling / burst) and surfaces strengths and gaps as color-coded callouts
 - **All-lanes matchup prediction** — per-position FAVORED/EVEN/UNFAVORED verdict for every ally-vs-enemy pairing with early/late game deltas
 - **Trinket recommendation** — yellow / sweeping / blue ward suggested by your role + invisible threats + ranged poke detection
-- **Build style labels** — runes/spells/items alternative tabs labeled `Popular` (highest pick rate) or `Best WR` (highest win rate) so you can pick by style
 - **Matchup analysis by level** — phase-by-phase power comparison (early/mid/late) with actionable tips like "avoid trades level 1-3" or "power spike at level 6"
 - **Level-by-level plan** — 18-level timeline vs your lane opponent with a contextual action per level (e.g. "Lvl 3 trade", "All-in con R", "Farm lado opuesto", "R2 + obj"). Calculates per-level advantage from power curves + spike bonuses + ult-strength comparison, laid out as a 9×2 grid under the matchup phases, with spike levels marked and each level edged green where you are ahead and red where you should play safe. Full coverage for all 172 champions. Hover any level to see a coach-style tip in the detail card
 - **Matchup notebook** — write your own note per matchup ("vs Leona: don't fight at level 2, wait for her E") and it shows under the lane plan the next time you meet that champion; your own record against them from your recent games sits next to the matchup win rate (games, W-L, KDA; in your lane when the role matches, otherwise labelled as games where they were on the enemy team). The note is shown again on the post-game screen. Notes are stored locally in the app's config
@@ -144,18 +152,18 @@ Built with **Tauri** (Rust) + **React** (TypeScript). Lightweight (about 4 MB to
 - **ARAM bench** — shows available bench champions sorted by ARAM win rate, click to swap
 
 ### Lobby
-- **Daily summary** — games played today, W/L, winrate, current streak, LP net, best KDA of the day, and total time played. Time turns yellow >3h and red >5h with a "consider a break" hint
+- **Today** — at the top of Home: games played today and for how long, wins and losses, streak, LP and your best KDA. After five hours it suggests a break
 - **Tilt gate** — after 3+ ranked losses in under 2 hours, a soft banner shows your personal historic winrate after a 3-loss streak (e.g. "drops from 48% to 31%") to encourage a break
 - **Champion pool** — *All champions* on Home: for your main role(s) on Summoner's Rift, sorts your own champions into *Core* (at or above your average on that role with a winning record), *Practice* (promising, few games) and *Consider dropping* (clearly below your own average). Each champion is scored against your average on the role — KDA, CS, gold and damage per minute (vision instead of CS and damage for supports) — with honest sample sizes: 6+ games for Core or Consider dropping, 3–5 for Practice, and dropping only when the gap is larger than normal game-to-game variation. ARAM, other laneless modes and the Practice Tool stay out
-- **Below your rank's average** — on Home: the three numbers furthest below the average for your rank and role, with a tip for each on a click
+- **Against your rank** — on Home: CS, gold and vision per minute, KDA and deaths against the average of your rank, or one you pick in Settings. One role at a time, with a tip for each number that is behind
 - **Goal per game** — pick one goal (deaths ≤ N, CS/min, vision score/min, kill participation or damage share ≥ N) with a target suggested from your own recent average for your main role. Every ranked or normal game is checked against it after the game ("Goal ≤ 5 deaths · 3 ✓"), and Home shows your last ten games against the target, with your average
-- **Match history** — recent games with champion icon, result, KDA, duration, and relative timestamps
+- **Match history** — your games with result, KDA, CS, lane opponent, items, place among the ten players and LP won or lost
 - **Mode filters** — filter by All, Ranked, Normal, or ARAM
 - **Practice Tool excluded** — Practice Tool games appear in the history marked "P" but never count towards win rate, streaks, the daily summary or improvement stats
 - **Recordings library** — your recorded games with disk usage, a Kept tab, and Watch / Keep / Delete on each (delete can be undone for a few seconds)
 - **Champion filter** — filter match history by your top 5 most-played champions
 - **Win/loss stats** — win rate percentage and current win/loss streak detection
-- **LP graph** — on Home: your rank readings over a band for each division (up to 50 readings)
+- **LP graph** — on Home: one line in the colours of the ranks you passed, for the last 24 hours, week, month or all, with a line for your next promotion. Point at it to see each game
 - **Champion stats bar** — top 5 champions by games played with win rate badges
 - **Hero splash background** — dynamic background using your most-played champion's splash art
 
@@ -257,7 +265,7 @@ During a match, hold **TAB** to show a compact overlay with gold diff, enemy KDA
 - **Riot Live Client Data** — real-time in-game stats (port 2999): KDA, CS, gold, items, game events
 - **OP.GG API** — champion builds, counters, win rates, ban suggestions, pick recommendations, game predictions
 - **Data Dragon** (Riot CDN) — champion/item/rune/spell metadata, icons, and descriptions
-- **CommunityDragon** — rank emblems, stat shard icons, position icons
+- **CommunityDragon** — rank emblems, stat and stat shard icons, position icons
 
 ---
 

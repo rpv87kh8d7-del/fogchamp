@@ -918,7 +918,8 @@ struct LaneData {
     champions: Vec<advisor::LaneChampion>,
 }
 
-const LP_HISTORY_MAX: usize = 50;
+/// Several months of ranked games, for the periods of the LP graph.
+const LP_HISTORY_MAX: usize = 1000;
 const RANKED_SOLO: i64 = 420;
 /// How many times, once a second, the post-game screen asks for the new LP.
 const LP_TRIES: u32 = 60;
@@ -2126,8 +2127,16 @@ async fn launch_league() -> Result<(), String> {
     launch::league()
 }
 
-/// The scoreboard of a past game, without opening it: the home screen ranks
-/// the players with it.
+/// The scoreboard of a past game without ranks and timeline, for the rows on
+/// Home and Match history.
+#[tauri::command]
+async fn get_match_board(game_id: i64) -> Result<models::PostGameStats, String> {
+    let creds = lcu::read_lockfile().ok_or("League client not found")?;
+    Ok(lcu::get_match_board(&creds, game_id).await?.0)
+}
+
+/// The post-game screen of a past game, without opening it: it is shown under
+/// the recording.
 #[tauri::command]
 async fn get_match_scoreboard(game_id: i64, app_handle: tauri::AppHandle) -> Result<models::PostGameStats, String> {
     let creds = lcu::read_lockfile().ok_or("League client not found")?;
@@ -2685,6 +2694,7 @@ pub fn run() {
             set_mini_box,
             set_mini_spot,
             get_match_scoreboard,
+            get_match_board,
             launch_league,
             set_flash_key,
             set_compare_rank,
@@ -2883,7 +2893,7 @@ mod lp_tests {
         assert_eq!(h.iter().map(|e| e.game_id).collect::<Vec<_>>(), [None, Some(7)]);
         // Same LP in another division is a change.
         assert!(record_lp(&mut h, &ranked("SILVER", "I", 7), None));
-        for lp in 0..80 { record_lp(&mut h, &ranked("GOLD", "IV", lp), None); }
+        for i in 0..LP_HISTORY_MAX as i64 + 80 { record_lp(&mut h, &ranked("GOLD", "IV", i % 100), None); }
         assert_eq!((h.len(), h.last().unwrap().lp), (LP_HISTORY_MAX, 79));
     }
 

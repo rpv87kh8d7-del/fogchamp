@@ -2,6 +2,8 @@ import { PickAdvisor, type PickAdvice } from "./PickAdvisor";
 import { type ReactNode, Fragment, useEffect, useLayoutEffect, useState, useRef, useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { parseItemStats, emptyItemStats, type ItemStats } from "./itemStats";
+import { parseItemText, stripHtml } from "./itemText";
+import { StatIcon } from "./StatIcon";
 import { Toggle, Segmented, Select, GearIcon, useDismiss, SectionLabel, Badge, CheckIcon, WarnIcon } from "./ui";
 import { Home, weekLp } from "./Home";
 import { matchPrompt } from "./matchPrompt";
@@ -1826,10 +1828,6 @@ function sumItemStats(items: number[]): ItemStats {
   return total;
 }
 
-function stripHtml(html: string): string {
-  return html.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim();
-}
-
 // Riot's official champion-page CDN hosts a preview clip per ability, indexed
 // by the numeric champion id zero-padded to 4 digits (Ahri -> "0103") — no
 // DDragon key translation needed. mp4 rather than the smaller webm because
@@ -1935,11 +1933,15 @@ function Tooltip({ children, content }: { children: React.ReactNode; content: Re
     if (!show || !boxRef.current || !anchor.current) return;
     const rect = anchor.current;
     const box = boxRef.current;
-    const needsFlip = rect.top - box.offsetHeight - 8 < 0;
+    // With room on neither side, the larger side, moved to stay in the window.
+    const above = rect.top - 8, under = window.innerHeight - rect.bottom - 8;
+    const needsFlip = box.offsetHeight > above && under > above;
     // Kept inside the window sideways too, for anchors near its edge.
     const half = box.offsetWidth / 2 + 8;
     const x = Math.max(half, Math.min(window.innerWidth - half, rect.left + rect.width / 2));
-    const y = needsFlip ? rect.bottom : rect.top;
+    const y = needsFlip
+      ? Math.max(-8, Math.min(rect.bottom, window.innerHeight - box.offsetHeight - 16))
+      : Math.max(rect.top, box.offsetHeight + 16);
     setBelow(needsFlip);
     setPos(p => p.x === x && p.y === y ? p : { x, y });
   }, [show, below, content]);
@@ -1969,17 +1971,34 @@ function ItemIcon({ id, size = 32, className }: { id: number; size?: number; cla
   const item = getItemData(id);
   const img = <img src={itemIconUrl(id)} alt={item?.name || ""} style={{ width: size, height: size }} className={className} />;
   if (!item) return img;
+  return <Tooltip content={<ItemInfo id={id} item={item} />}>{img}</Tooltip>;
+}
+
+/** An item as the shop shows it: price, stats, then each passive and active. */
+function ItemInfo({ id, item }: { id: number; item: ItemData }) {
+  const { stats, effects } = parseItemText(item.description);
   return (
-    <Tooltip content={
-      <div className="tt-item">
-        <span className="tt-name">{item.name}</span>
-        {item.gold > 0 && <span className="tt-gold">{item.gold}g</span>}
-        {item.plaintext && <p className="tt-desc">{item.plaintext}</p>}
-        {!item.plaintext && item.description && <p className="tt-desc">{stripHtml(item.description)}</p>}
+    <div className="tt-item">
+      <div className="tt-head">
+        <img src={itemIconUrl(id)} alt="" />
+        <div>
+          <span className="tt-name">{stripHtml(item.name)}</span>
+          {item.gold > 0 && <span className="tt-gold"><StatIcon label="gold" />{item.gold.toLocaleString("en-US")}</span>}
+        </div>
       </div>
-    }>
-      {img}
-    </Tooltip>
+      {stats.length > 0 && (
+        <ul className="tt-stats">
+          {stats.map((s, i) => <li key={i}><StatIcon label={s.label} /><span>{s.value && <b>{s.value}</b>} {s.label}</span></li>)}
+        </ul>
+      )}
+      {effects.map((e, i) => (
+        <div key={i} className="tt-effect">
+          {e.name && <span className="tt-effect-name">{e.name}{e.active && <small>Active</small>}</span>}
+          {e.text && <p className="tt-desc">{e.text}</p>}
+        </div>
+      ))}
+      {stats.length + effects.length === 0 && item.plaintext && <p className="tt-desc">{item.plaintext}</p>}
+    </div>
   );
 }
 
@@ -2142,7 +2161,7 @@ function PositionIcon({ pos, size = 14 }: { pos: string; size?: number }) {
   return <img src={url} alt={label} className="pos-icon" style={{ width: size, height: size }} title={label} />;
 }
 
-function RankEmblem({ rank, size = 20 }: { rank: string; size?: number }) {
+export function RankEmblem({ rank, size = 20 }: { rank: string; size?: number }) {
   if (!rank) return null;
   const tier = rank.split(' ')[0]?.toLowerCase();
   if (!tier || tier === 'unranked' || tier === 'none') return null;
@@ -2637,7 +2656,7 @@ function App() {
           {inLobby && state.match_history.length > 0 && (
             <div className="home-tabs">
               <Segmented label="Page" value={page} onChange={setPage}
-                options={[{ value: "home", label: "Home" }, { value: "games", label: "Games" }]} />
+                options={[{ value: "home", label: "Home" }, { value: "games", label: "Match history" }]} />
             </div>
           )}
         </div>
@@ -2729,7 +2748,6 @@ function App() {
                 <Home offline={offline} history={playedHistory} lp={state.lp_history} goal={state.game_goal} outcomes={state.goal_history} tracked={tracked} tier={compareTier} ownTier={ownTier}
                   recordings={recordings} recordingFor={recordingFor} onReview={startReview} onWatch={watch} onAll={() => setPage("games")} />
               )}
-              {page === "games" && <DailySummary history={playedHistory} lpHistory={state.lp_history} />}
               {page === "games" && state.recording_supported && (recordings.length > 0 || state.record_games) && (
                 <RecordingsLibrary recordings={recordings} recordingOn={state.record_games}
                   permission={state.recording_permission} onPermission={() => setSettingsOpen(true)} status={state.recording} champions={champMap} iconUrl={championIconUrl} onWatch={watch} />
@@ -3034,117 +3052,6 @@ function App() {
 export function ChampionNameLabel({ championId, fallback }: { championId: number; fallback: string }) {
   const info = useChampionName(championId);
   return <span className="draft-champ-name">{info?.name || fallback}</span>;
-}
-
-// --- Daily Summary ---
-
-function startOfTodayMs(): number {
-  const now = new Date();
-  now.setHours(0, 0, 0, 0);
-  return now.getTime();
-}
-
-function formatPlayedDuration(secs: number): string {
-  if (secs < 60) return `${secs}s`;
-  const h = Math.floor(secs / 3600);
-  const m = Math.floor((secs % 3600) / 60);
-  if (h > 0) return `${h}h ${m}m`;
-  return `${m}m`;
-}
-
-function DailySummary({ history, lpHistory }: { history: MatchHistoryEntry[]; lpHistory: LpEntry[] }) {
-  const todayStart = startOfTodayMs();
-  const today = history.filter(m => m.timestamp >= todayStart && m.duration_secs > 60);
-  if (today.length === 0) return null;
-
-  const wins = today.filter(m => m.win).length;
-  const losses = today.length - wins;
-  const winRate = (wins / today.length) * 100;
-  const totalSecs = today.reduce((s, m) => s + m.duration_secs, 0);
-
-  // Best KDA today
-  const bestKda = today.reduce<{ kda: number; champ: number; k: number; d: number; a: number } | null>(
-    (best, m) => {
-      const kda = (m.kills + m.assists) / Math.max(1, m.deaths);
-      if (!best || kda > best.kda) return { kda, champ: m.champion_id, k: m.kills, d: m.deaths, a: m.assists };
-      return best;
-    },
-    null,
-  );
-
-  // Streak (consecutive same-result from the latest game backward)
-  let streak = 0;
-  let streakIsWin = false;
-  if (today.length > 0) {
-    const sorted = [...today].sort((a, b) => b.timestamp - a.timestamp);
-    streakIsWin = sorted[0].win;
-    for (const m of sorted) {
-      if (m.win === streakIsWin) streak++;
-      else break;
-    }
-  }
-
-  // LP net today
-  const todaysLp = lpHistory.filter(e => e.timestamp >= todayStart);
-  let lpNet: number | null = null;
-  if (todaysLp.length >= 2) {
-    const sortedLp = [...todaysLp].sort((a, b) => a.timestamp - b.timestamp);
-    const last = sortedLp[sortedLp.length - 1];
-    const first = sortedLp[0];
-    lpNet = absoluteLp(last.tier, last.rank, last.lp) - absoluteLp(first.tier, first.rank, first.lp);
-  }
-
-  // Game time threshold colors: > 3h yellow, > 5h red
-  const timeWarn = totalSecs > 5 * 3600 ? "danger" : totalSecs > 3 * 3600 ? "warn" : "";
-
-  return (
-    <section className="daily-summary q-card" aria-label="Today">
-      <h3 className="q-label daily-title">Today</h3>
-      <div className="daily-stats">
-        <div className="daily-stat">
-          <span className="daily-stat-value">{today.length}</span>
-          <span className="daily-stat-label">{today.length === 1 ? "game" : "games"}</span>
-        </div>
-        <div className="daily-stat">
-          <span className={`daily-stat-value ${winRate >= 55 ? "lg-wr-good" : winRate < 45 ? "lg-wr-bad" : ""}`}>
-            {winRate.toFixed(0)}%
-          </span>
-          <span className="daily-stat-label">{wins}W {losses}L</span>
-        </div>
-        {streak > 1 && (
-          <div className="daily-stat">
-            <span className={`daily-stat-value ${streakIsWin ? "lg-wr-good" : "lg-wr-bad"}`}>
-              {streakIsWin ? `${streak}W` : `${streak}L`}
-            </span>
-            <span className="daily-stat-label">streak</span>
-          </div>
-        )}
-        {lpNet !== null && (
-          <div className="daily-stat">
-            <span className={`daily-stat-value ${lpNet > 0 ? "lg-wr-good" : lpNet < 0 ? "lg-wr-bad" : ""}`}>
-              {lpNet > 0 ? "+" : ""}{lpNet}
-            </span>
-            <span className="daily-stat-label">LP today</span>
-          </div>
-        )}
-        {bestKda && (
-          <div className="daily-stat daily-stat-mvp">
-            <ChampionIcon championId={bestKda.champ} size={36} />
-            <div className="daily-mvp-info">
-              <span className="daily-stat-value">
-                {bestKda.k} / {bestKda.d} / {bestKda.a}
-              </span>
-              <span className="daily-stat-label">best game</span>
-            </div>
-          </div>
-        )}
-      </div>
-      <span className={`daily-time ${timeWarn ? `daily-time-${timeWarn}` : ""}`}>
-        {formatPlayedDuration(totalSecs)} played
-        {totalSecs > 5 * 3600 && <span className="daily-time-tip"> · consider a break</span>}
-      </span>
-    </section>
-  );
 }
 
 // --- Champion pool ---
@@ -3482,6 +3389,15 @@ const ROLE_TIPS: Record<string, Record<string, string>> = {
   },
 };
 
+/** Without a main role. */
+const TIPS: Record<string, string> = {
+  "CS/min": "Practice last-hitting in practice tool",
+  "Vision/min": "Buy control wards, use trinket on cooldown",
+  "KDA": "Focus on dying less in trades and teamfights",
+  "Gold/min": "Improve CS and look for plate gold",
+  "Deaths": "Review positioning and map awareness",
+};
+
 function getTip(role: string, metric: string, fallback: string): string {
   return ROLE_TIPS[role.toUpperCase()]?.[metric] ?? fallback;
 }
@@ -3524,94 +3440,73 @@ export function roleName(role: string): string {
   return ({ TOP: "top", JUNGLE: "jungle", MIDDLE: "mid", BOTTOM: "bot", UTILITY: "support" } as Record<string, string>)[role] ?? role.toLowerCase();
 }
 
+/** From this many percent off the average a number gets a colour. */
+const OFF_AVERAGE = 5;
+
+/** Your numbers against the average of a rank. */
 export function RankGaps({ history, tier }: { history: MatchHistoryEntry[]; tier: Tier }) {
   const [tips, setTips] = useState(false);
-  const tierLabel = titleCase(tier);
+  const [picked, setPicked] = useState<RoleKey | null>(null);
 
-  // Prefer ranked (solo/duo + flex). If we have <5, fall back to ranked +
-  // normal draft / quickplay (still on Summoner's Rift) so players who don't
-  // grind ranked still get feedback.
-  const isRifted = (m: MatchHistoryEntry) =>
-    m.queue_id === 420 || m.queue_id === 440 ||
-    m.queue_id === 400 || m.queue_id === 430 || m.queue_id === 490;
-  const validBase = (m: MatchHistoryEntry) => m.duration_secs > 300 && m.gold_earned > 0;
+  // Ranked games; with fewer than five, normal games on Summoner's Rift too.
+  const valid = history.filter(m => POOL_QUEUES.has(m.queue_id) && m.duration_secs > 300 && m.gold_earned > 0);
+  const rankedOnly = valid.filter(m => m.queue_id === 420 || m.queue_id === 440);
+  const onlyRanked = rankedOnly.length >= 5;
+  const all = onlyRanked ? rankedOnly : valid;
+  if (all.length < 5) return null;
 
-  const rankedOnly = history.filter(m => (m.queue_id === 420 || m.queue_id === 440) && validBase(m));
-  const games = rankedOnly.length >= 5 ? rankedOnly : history.filter(m => isRifted(m) && validBase(m));
-  const usingNormals = rankedOnly.length < 5;
-  if (games.length < 5) return null;
-
-  // Infer main role and adjust the benchmark accordingly. Confidence ≥0.5 (50%
-  // of games on one role) to avoid mislabeling a true autofill / split player.
-  const { role, confidence } = inferMainRole(games);
-  const useRole = role && confidence >= 0.5 ? role : null;
-  const bench = benchmark(tier, useRole ? normalizeRoleKey(useRole) : null);
-  const roleLabel = useRole ?? null;
-
-  // For supports, deprioritize CS/min — it's not a real lever and the benchmark
-  // gap dwarfs other actionable metrics.
-  const isSupport = useRole === "UTILITY";
-
-  const n = games.length;
-  const totalMins = games.reduce((s, m) => s + m.duration_secs / 60, 0);
-
-  const avgCsMin = games.reduce((s, m) => s + m.cs, 0) / totalMins;
-  const avgVisionMin = games.reduce((s, m) => s + m.vision_score, 0) / totalMins;
-  const avgDeaths = games.reduce((s, m) => s + m.deaths, 0) / n;
-  const totalK = games.reduce((s, m) => s + m.kills, 0);
-  const totalD = games.reduce((s, m) => s + m.deaths, 0);
-  const totalA = games.reduce((s, m) => s + m.assists, 0);
-  const avgKda = totalD === 0 ? totalK + totalA : (totalK + totalA) / totalD;
-  const avgGoldMin = games.reduce((s, m) => s + m.gold_earned, 0) / totalMins;
-
-  type Priority = { metric: string; gap: number; yours: string; target: string; tip: string };
-  const priorities: Priority[] = [];
-  const r = roleLabel ?? "";
-
-  const check = (val: number, ref_val: number, metric: string, yourFmt: string, refFmt: string, fallback: string) => {
-    const gap = (ref_val - val) / ref_val;
-    if (gap > 0.05) priorities.push({ metric, gap, yours: yourFmt, target: refFmt, tip: getTip(r, metric, fallback) });
-  };
-
-  if (!isSupport) {
-    check(avgCsMin, bench.cs_min, "CS/min", avgCsMin.toFixed(1), bench.cs_min.toFixed(1), "Practice last-hitting in practice tool");
+  // One role at a time, with only your games in it: the most played first, and
+  // a switch when there are more with enough games. Without any, all together.
+  const byRole = new Map<RoleKey, MatchHistoryEntry[]>();
+  for (const m of all) {
+    const r = gameRole(m);
+    if (r) byRole.set(r, [...(byRole.get(r) ?? []), m]);
   }
-  check(avgVisionMin, bench.vision_min, "Vision/min", avgVisionMin.toFixed(2), bench.vision_min.toFixed(2), "Buy control wards, use trinket on cooldown");
-  check(avgKda, bench.kda, "KDA", avgKda.toFixed(1), bench.kda.toFixed(1), "Focus on dying less in trades and teamfights");
-  check(avgGoldMin, bench.gold_min, "Gold/min", Math.round(avgGoldMin).toString(), Math.round(bench.gold_min).toString(), "Improve CS and look for plate gold");
+  const roles = [...byRole].filter(([, g]) => g.length >= 5).sort((a, b) => b[1].length - a[1].length).map(([r]) => r);
+  const role = picked && roles.includes(picked) ? picked : roles[0] ?? null;
+  const games = role ? byRole.get(role)! : all;
+  const bench = benchmark(tier, role);
 
-  const moreDeaths = (avgDeaths - bench.deaths) / bench.deaths;
-  if (moreDeaths > 0.05) {
-    priorities.push({ metric: "Deaths", gap: moreDeaths, yours: avgDeaths.toFixed(1), target: bench.deaths.toFixed(1), tip: getTip(r, "Deaths", "Review positioning and map awareness") });
-  }
-
-  priorities.sort((a, b) => b.gap - a.gap);
-  const top3 = priorities.slice(0, 3);
-  const average = `${tierLabel}${roleLabel ? ` ${roleName(roleLabel)}` : ""} average`;
-
-  // Nothing over 5% below it: name what is weakest instead of hiding the row.
-  const closest = [
-    { metric: "Vision/min", val: avgVisionMin, ref: bench.vision_min, digits: 2 },
-    { metric: "KDA", val: avgKda, ref: bench.kda, digits: 1 },
-    { metric: "Gold/min", val: avgGoldMin, ref: bench.gold_min, digits: 0 },
-  ].sort((a, b) => a.val / a.ref - b.val / b.ref)[0];
-
+  const sum = (f: (m: MatchHistoryEntry) => number) => games.reduce((s, m) => s + f(m), 0);
+  const mins = sum(m => m.duration_secs) / 60;
+  const rows = [
+    // Not something a support works on.
+    ...(role === "UTILITY" ? [] : [{ metric: "CS/min", label: "CS per minute", you: sum(m => m.cs) / mins, them: bench.cs_min, digits: 1 }]),
+    { metric: "Gold/min", label: "Gold per minute", you: sum(m => m.gold_earned) / mins, them: bench.gold_min, digits: 0 },
+    { metric: "Vision/min", label: "Vision per minute", you: sum(m => m.vision_score) / mins, them: bench.vision_min, digits: 2 },
+    { metric: "KDA", label: "KDA", you: sum(m => m.kills + m.assists) / Math.max(1, sum(m => m.deaths)), them: bench.kda, digits: 1 },
+    { metric: "Deaths", label: "Deaths per game", you: sum(m => m.deaths) / games.length, them: bench.deaths, digits: 1, fewer: true },
+  ].map(r => {
+    const diff = r.you / r.them - 1;
+    const good = r.fewer ? -diff : diff;
+    const pct = Math.round(Math.abs(diff) * 100);
+    return {
+      ...r, mark: pct < OFF_AVERAGE ? "" : good > 0 ? "is-up" : "is-down",
+      text: pct === 0 ? "Same as average" : `${pct}% ${r.fewer ? diff < 0 ? "fewer" : "more" : diff > 0 ? "above" : "below"}`,
+    };
+  });
+  const behind = rows.some(r => r.mark === "is-down");
+  const name = role ? roleName(role) : "";
   return (
-    <section className="home-card home-gaps" aria-label={`You against the ${average}`}>
+    <section className="home-card home-gaps">
       <div className="home-gaps-head">
-        <h2>{top3.length > 0 ? `Below the ${average}` : `On par with the ${average}`}</h2>
-        <span className="home-sub">{usingNormals ? `${n} recent games` : `${n} ranked games`}</span>
+        <h2>You against the {titleCase(tier)} average</h2>
+        <span className="home-sub">{games.length} {onlyRanked ? "ranked" : "recent"} {name && `${name} `}games</span>
+        {roles.length > 1 && role && (
+          <Segmented size="sm" label="Role" value={role} onChange={setPicked} options={roles.map(r => ({ value: r, label: titleCase(roleName(r)) }))} />
+        )}
+        {behind && <button type="button" className="home-link" aria-expanded={tips} onClick={() => setTips(!tips)}>{tips ? "Hide tips" : "Show tips"}</button>}
       </div>
-      {top3.length === 0
-        ? <p className="home-sub home-grow">Your weakest number: {closest.metric} at {closest.val.toFixed(closest.digits)}, average {closest.ref.toFixed(closest.digits)}.</p>
-        : top3.map(p => (
-          <div key={p.metric} className="home-gap">
-            <div className="home-sub">{p.metric}</div>
-            <div className="home-gap-values"><strong>{p.yours}</strong><span>average {p.target}</span></div>
-            {tips && <p>{p.tip}.</p>}
+      <div className="home-gaps-row">
+        {rows.map(r => (
+          <div key={r.metric} className="home-gap">
+            <div className="home-sub">{r.label}</div>
+            <div className="home-gap-values"><strong>{r.you.toFixed(r.digits)}</strong><span className={r.mark}>{r.text}</span></div>
+            <div className="home-sub">Average {r.them.toFixed(r.digits)}</div>
+            {tips && r.mark === "is-down" && <p>{getTip(role ?? "", r.metric, TIPS[r.metric])}.</p>}
           </div>
         ))}
-      {top3.length > 0 && <button type="button" className="home-link" aria-expanded={tips} onClick={() => setTips(!tips)}>{tips ? "Hide tips" : "Show tips"}</button>}
+      </div>
     </section>
   );
 }
@@ -3770,11 +3665,10 @@ function GoalResult({ outcome }: { outcome: GoalOutcome }) {
   );
 }
 
-// --- LP Chart ---
+// --- LP on one ladder ---
 
-const LP_TIERS = ["Iron", "Bronze", "Silver", "Gold", "Platinum", "Emerald", "Diamond"];
 /** Where Master starts on the scale below. */
-const LP_APEX = 2800;
+export const LP_APEX = 2800;
 
 // Convert tier + rank + LP to absolute LP value for charting
 export function absoluteLp(tier: string, rank: string, lp: number): number {
@@ -3798,72 +3692,6 @@ export const lpDiff = (history: LpEntry[]) => {
 /** The day of a reading, e.g. "18 Dec". */
 export const lpDay = (e: LpEntry) => new Date(e.timestamp).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
-/** The LP line over a band for each division it passed through. The band you
- *  are in is gold. Fills the height it is given. */
-export function LpLine({ history }: { history: LpEntry[] }) {
-  const values = history.map(h => absoluteLp(h.tier, h.rank, h.lp));
-  const last = history[history.length - 1];
-  const now = values[values.length - 1];
-  const [min, max] = [Math.min(...values), Math.max(...values)];
-  // Whole tiers once the line has crossed too many divisions to label.
-  const step = max - min > 400 ? 400 : 100;
-  const floorOf = (v: number) => v >= LP_APEX ? LP_APEX : Math.floor(v / step) * step;
-  const topOf = (floor: number) => floor >= LP_APEX ? Infinity : floor + step;
-  // Some air, but never a sliver of a division that was not reached.
-  const air = Math.max((max - min) * 0.08, (40 - (max - min)) / 2);
-  const lo = Math.max(min - air, floorOf(min));
-  const hi = Math.min(max + air, topOf(floorOf(max)));
-  const y = (v: number) => (1 - (v - lo) / (hi - lo)) * 100;
-  const x = (i: number) => values.length < 2 ? 100 : (i / (values.length - 1)) * 100;
-  const points = values.map((v, i) => ({ x: x(i), y: y(v) }));
-
-  const bands: { floor: number; top: number; bottom: number }[] = [];
-  for (let f = floorOf(min); f <= max; f = topOf(f)) {
-    bands.push({ floor: f, top: y(Math.min(topOf(f), hi)), bottom: y(Math.max(f, lo)) });
-  }
-  const name = (floor: number) => floor === floorOf(now) && step === 100 ? lpRankLabel(last)
-    : floor >= LP_APEX ? "Master"
-    : LP_TIERS[Math.floor(floor / 400)] + (step === 100 ? ` ${["IV", "III", "II", "I"][(floor % 400) / 100]}` : "");
-  // The corner of the band the line stays furthest away from.
-  const corner = (b: { top: number; bottom: number }) => {
-    const room = ([right, low]: readonly [boolean, boolean]) => {
-      const at = low ? b.bottom - 6 : b.top + 6;
-      const near = points.filter(p => right ? p.x >= 65 : p.x <= 35);
-      return Math.min(...near.map(p => Math.abs(p.y - at)));
-    };
-    const corners: (readonly [boolean, boolean])[] = [[false, false], [true, true], [true, false], [false, true]];
-    return corners.reduce((best, c) => room(c) > room(best) + 1 ? c : best);
-  };
-
-  const line = points.map((p, i) => {
-    if (i === 0) return `M${p.x.toFixed(2)},${p.y.toFixed(2)}`;
-    const q = points[i - 1];
-    const m = ((p.x + q.x) / 2).toFixed(2);
-    return `C${m},${q.y.toFixed(2)} ${m},${p.y.toFixed(2)} ${p.x.toFixed(2)},${p.y.toFixed(2)}`;
-  }).join(" ");
-  const first = history[0];
-  return (
-    <div className="lp-line" role="img"
-      aria-label={`LP from ${lpRankLabel(first)} ${first.lp} LP on ${lpDay(first)} to ${lpRankLabel(last)} ${last.lp} LP now`}>
-      {bands.map(b => {
-        const [right, low] = corner(b);
-        return (
-          <div key={b.floor} className={`lp-band ${b.floor === floorOf(now) ? "is-now" : ""} ${right ? "is-right" : ""} ${low ? "is-low" : ""}`}
-            style={{ top: `${b.top}%`, height: `${b.bottom - b.top}%` }}>
-            {b.bottom - b.top >= 14 && <span>{name(b.floor)}</span>}
-          </div>
-        );
-      })}
-      <div className="lp-plot">
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          <path d={line} vectorEffect="non-scaling-stroke" />
-        </svg>
-        <span className="lp-now" style={{ top: `${y(now)}%` }} />
-      </div>
-    </div>
-  );
-}
-
 // --- Match History View ---
 
 function MatchHistoryView({ history, recordingFor, onWatch, mine }: {
@@ -3883,7 +3711,9 @@ function MatchHistoryView({ history, recordingFor, onWatch, mine }: {
   else if (modeFilter === "aram") modeFiltered = modeFiltered.filter(m => m.queue_id === 450 || m.queue_id === 900 || m.game_mode === "ARAM");
   const filtered = champFilter ? modeFiltered.filter(m => m.champion_id === champFilter) : modeFiltered;
   const visible = showAll ? filtered : filtered.slice(0, 10);
-  const facts = useGameFacts(mine ? visible.filter(m => !isPractice(m)).map(m => m.game_id) : [], mine?.tier ?? "GOLD", mine?.offline ?? true);
+  // What is on screen first, then the rest of the history.
+  const wanted = mine ? [...new Set([...visible, ...history])].filter(m => !isPractice(m)).map(m => m.game_id) : [];
+  const facts = useGameFacts(wanted, visible.length, mine?.tier ?? "GOLD", mine?.offline ?? true);
   // Practice Tool games stay in the list but count for nothing.
   const played = filtered.filter(m => !isPractice(m));
 
