@@ -6,13 +6,15 @@
 
 <img src="screenshots/home.png" width="760" alt="Home: today's games, the goal for the next game, the LP graph, recent games with the opponent, and your numbers against the average of your rank">
 
+<img src="screenshots/recording.png" width="760" alt="A recorded game: the video, the gold lead below it with kills, deaths, objectives and mistakes marked, and the list of key moments to jump to">
+
 | Champion select | Match history |
 |---|---|
 | <img src="screenshots/champ-select.png" width="420" alt="Champion select: runes, items, spells and skill order with win rate, games and pick rate, and the plan for your lane"> | <img src="screenshots/match-history.png" width="420" alt="Match history: opponent, items, place among the ten players and LP for each game"> |
 | **Post-game summary** | **Item tooltip** |
 | <img src="screenshots/post-game.png" width="420" alt="The post-game summary: score and objectives, four score cards against the lane opponent, scoreboard, mistakes, damage and the gold graph"> | <img src="screenshots/item-tooltip.png" width="420" alt="An item with its price, stats and passives"> |
 
-The player and the games in the pictures are invented.
+The player and the games in the pictures are invented; the video shows one of Riot's own ability clips.
 
 ## Changes in this fork
 
