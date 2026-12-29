@@ -1,7 +1,7 @@
 // Shared UI primitives for the visual system defined in App.css :root
 // (surfaces, text, accent, semantic and team tokens). Styles live in ui.css
 // under the `q-` prefix so they never collide with view classes.
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import "./ui.css";
 
 /** Closes a popover on outside click or Escape. */
@@ -56,6 +56,19 @@ export function Select<T extends string>({ options, value, onChange, label, pref
   const [open, setOpen] = useState(false);
   const ref = useDismiss(open, () => setOpen(false));
   const id = useId();
+  const list = useRef<HTMLUListElement>(null);
+  const [up, setUp] = useState(false);
+  // Opens upwards when there is no room below, in the window or the part of
+  // the page that scrolls.
+  useLayoutEffect(() => {
+    if (!open || !list.current || !ref.current) return;
+    let box: HTMLElement | null = ref.current.parentElement;
+    while (box && !/auto|scroll|hidden/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+    const area = box?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
+    const button = ref.current.getBoundingClientRect(), height = list.current.offsetHeight + 12;
+    const below = Math.min(area.bottom, window.innerHeight) - button.bottom, above = button.top - Math.max(area.top, 0);
+    setUp(height > below && above > below);
+  }, [open]); // eslint-disable-line
   const current = options.find(o => o.value === value);
   const move = (dir: number) => {
     const i = options.findIndex(o => o.value === value);
@@ -76,7 +89,7 @@ export function Select<T extends string>({ options, value, onChange, label, pref
         <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </button>
       {open && (
-        <ul className="q-select-list" role="listbox" id={id} aria-label={label}>
+        <ul ref={list} className={`q-select-list ${up ? "is-up" : ""}`} role="listbox" id={id} aria-label={label}>
           {options.map(o => (
             <li key={o.value} role="option" aria-selected={o.value === value}>
               <button type="button" className={o.value === value ? "is-on" : ""}

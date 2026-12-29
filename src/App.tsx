@@ -4,7 +4,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { parseItemStats, emptyItemStats, type ItemStats } from "./itemStats";
 import { parseItemText, stripHtml } from "./itemText";
 import { StatIcon } from "./StatIcon";
-import { Toggle, Segmented, Select, GearIcon, useDismiss, SectionLabel, Badge, CheckIcon, WarnIcon } from "./ui";
+import { IS_MAC, MINI_STATS, Settings, macBlocked, type MiniStat, type SettingsPage } from "./Settings";
+import { Segmented, Select, SectionLabel, Badge, CheckIcon, WarnIcon } from "./ui";
 import { Home, weekLp } from "./Home";
 import { matchPrompt } from "./matchPrompt";
 import { useGameFacts, type GameFacts } from "./gameFacts";
@@ -19,7 +20,7 @@ import "./App.css";
 import "./champ-select.css";
 import logoUrl from "../src-tauri/icons/logo.svg";
 import smallLogoUrl from "../src-tauri/icons/logo-small.svg";
-import { benchmark, isTier, MEASURED, TIERS, type Tier } from "./benchmarks";
+import { benchmark, isTier, type Tier } from "./benchmarks";
 import { normalizeRoleKey, scorePostGame, PG_CAT_ORDER, type PgCat, type PlayerScore, type RoleKey } from "./postgameScore";
 
 // --- Types ---
@@ -345,7 +346,7 @@ interface AramBenchChampion {
   win_rate: number;
 }
 
-interface AppState {
+export interface AppState {
   status: "disconnected" | "connected" | "champ_select" | "in_game" | "post_game";
   summoner_name: string | null;
   champion_id: number | null;
@@ -434,7 +435,7 @@ function ensureVersion(): Promise<void> {
   return versionPromise;
 }
 
-const REGIONS = [
+export const REGIONS = [
   { value: "euw", label: "EUW" }, { value: "na", label: "NA" },
   { value: "kr", label: "KR" }, { value: "eune", label: "EUNE" },
   { value: "br", label: "BR" }, { value: "las", label: "LAS" },
@@ -2200,290 +2201,12 @@ const PHASE_LABEL: Record<AppState["status"], string> = {
   post_game: "Post-game",
 };
 
-function titleCase(s: string): string {
+export function titleCase(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
 }
 
-const OVERLAY_POSITIONS = [
-  { value: "top-left", label: "Top-left" }, { value: "top-right", label: "Top-right" },
-  { value: "bottom-left", label: "Bottom-left" }, { value: "bottom-right", label: "Bottom-right" },
-  { value: "center", label: "Center" }, { value: "off", label: "Off" },
-];
-
-/** What the small in-game box can show: the player's own numbers only. */
-type MiniStat = "cs_min" | "gold_min" | "cs" | "kda" | "kp" | "vision" | "goal";
-const MINI_STATS: { key: MiniStat; label: string }[] = [
-  { key: "cs_min", label: "CS/min" }, { key: "gold_min", label: "Gold/min" }, { key: "cs", label: "CS" },
-  { key: "kda", label: "KDA" }, { key: "kp", label: "Kill participation" }, { key: "vision", label: "Vision score" },
-  { key: "goal", label: "Your goal" },
-];
-const MINI_POSITIONS = [{ value: "same", label: "With the overlay" }, ...OVERLAY_POSITIONS.filter(p => p.value !== "off"), { value: "custom", label: "Your own spot" }];
-
-const OVERLAY_SCALES = [80, 90, 100, 110, 120, 130, 150, 175, 200].map(v => ({ value: String(v), label: `${v}%` }));
-const MINI_SCALES = [75, 100, 125, 150, 175, 200, 225, 250].map(v => ({ value: String(v), label: `${v}%` }));
-const CUE_VOLUMES = [20, 40, 60, 80, 100].map(v => ({ value: String(v), label: `${v}%` }));
-const VIDEO_ENCODERS = [
-  { value: "auto", label: "Automatic" }, { value: "gpu", label: "Graphics card" }, { value: "cpu", label: "Processor" },
-];
-const OVERLAY_OPACITIES = [
-  { value: "50", label: "50% (see-through)" }, { value: "70", label: "70%" },
-  { value: "90", label: "90% (default)" }, { value: "100", label: "100% (solid)" },
-];
-
-/** "build 23 · a1b2c3d · 2026-12-20" from GitHub Actions, "local build ·
- *  2026-12-20" otherwise: tells installed builds apart at a glance. */
-const BUILD_LABEL = [
-  __BUILD_INFO__.run ? `build ${__BUILD_INFO__.run}` : "local build",
-  __BUILD_INFO__.sha,
-  __BUILD_INFO__.date,
-].filter(Boolean).join(" · ");
-const BUILD_LABEL_TITLE = "Build number = the GitHub Actions run that built it; the code is commit " + (__BUILD_INFO__.sha || "(local)");
-
-const IS_MAC = navigator.userAgent.includes("Mac");
-
-/** What macOS blocks of the things that are turned on. */
-function macBlocked(s: AppState): string[] {
-  if (!IS_MAC) return [];
-  return [
-    s.overlay_blocked && s.overlay_position !== "off" ? "the TAB overlay" : "",
-    s.recording_supported && s.record_games && !s.recording_permission ? "game recording" : "",
-  ].filter(Boolean);
-}
-
-/** Whether Downloads was found open with this version. Looking makes macOS ask,
- *  so it is only looked up when the player presses the button. */
-const DOWNLOADS_KEY = "fogchamp.downloads";
-const savedDownloads = () => { try { return localStorage.getItem(DOWNLOADS_KEY) === __BUILD_INFO__.version; } catch { return false; } };
-
-/** Every access the app needs from macOS, each with its state and a button. */
-function MacAccess({ state, onError }: { state: AppState; onError: (e: string) => void }) {
-  const blocked = macBlocked(state).length;
-  const [open, setOpen] = useState(blocked > 0);
-  const [keysAsked, setKeysAsked] = useState(false);
-  const [notified, setNotified] = useState(false);
-  const [downloads, setDownloads] = useState<"ok" | "blocked" | "unknown">(() => savedDownloads() ? "ok" : "unknown");
-  const run = (cmd: string, args?: Record<string, unknown>) => { invoke(cmd, args).catch(e => onError(String(e))); };
-  const checkDownloads = () => {
-    invoke<boolean>("check_downloads").then(ok => {
-      setDownloads(ok ? "ok" : "blocked");
-      try { if (ok) localStorage.setItem(DOWNLOADS_KEY, __BUILD_INFO__.version); else localStorage.removeItem(DOWNLOADS_KEY); } catch { /* only not remembered */ }
-    }).catch(e => onError(String(e)));
-  };
-  // Back from System Settings: look again. macOS asks only once.
-  useEffect(() => {
-    if (downloads !== "blocked") return;
-    window.addEventListener("focus", checkDownloads);
-    return () => window.removeEventListener("focus", checkDownloads);
-  }, [downloads]); // eslint-disable-line
-  const restart = !state.recording_permission && state.recording_asked;
-  const row = (name: string, why: string, ok: boolean, buttons: React.ReactNode) => (
-    <div className="mac-access-row">
-      <span className="q-toggle-text">
-        <span className="q-toggle-label">{name}</span>
-        <span className="q-toggle-hint">{why}</span>
-      </span>
-      {ok ? <span className="mac-access-ok"><CheckIcon /> Allowed</span> : <span className="settings-inline">{buttons}</span>}
-    </div>
-  );
-  const button = (label: string, onClick: () => void, primary = false) => (
-    <button type="button" className={`q-btn ${primary ? "q-btn-primary" : "q-btn-secondary"} settings-test`} onClick={onClick}>{label}</button>
-  );
-  return (
-    <div className="settings-group">
-      <button type="button" className="mac-access-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="q-label">macOS access</span>
-        <span className={blocked ? "is-blocked" : ""}>{blocked ? `${blocked} blocked` : "Nothing blocked"} {open ? "▴" : "▾"}</span>
-      </button>
-      {open && <>
-        {row("Accessibility", keysAsked && state.overlay_blocked ? "Turn on FogChamp in the list that opened" : "To see that you hold TAB, for the overlay", !state.overlay_blocked,
-          button(keysAsked ? "Open again" : "Allow", () => { setKeysAsked(true); run("allow_overlay_keys"); }, true))}
-        {state.recording_supported && row("Screen Recording", restart ? "Turn on FogChamp in the list, then restart it" : "To record your games", state.recording_permission,
-          restart ? <>{button("Open list", () => run("allow_screen_recording"))}{button("Restart", () => run("restart_app"), true)}</>
-            : button("Allow", () => run("allow_screen_recording"), true))}
-        {state.recording_supported && row("Downloads folder", downloads === "blocked" ? "Turn on Downloads under FogChamp" : "To save the clips you cut", downloads === "ok",
-          downloads === "blocked" ? button("Open list", () => run("open_access_settings", { page: "downloads" }), true) : button("Allow", checkDownloads))}
-        {row("Notifications", notified ? "Nothing came? Turn on Script Editor in the list" : "For match found. macOS does not say if they are on", false, <>
-          {notified && button("Open list", () => run("open_access_settings", { page: "notifications" }))}
-          {button("Test", () => { setNotified(true); run("test_notification"); })}
-        </>)}
-      </>}
-    </div>
-  );
-}
-
-/** Settings live behind the gear instead of a toolbar row on every screen. */
-function SettingsMenu({ state, open, setOpen, onError, onPlace }: {
-  onPlace: () => void;
-  state: AppState; open: boolean; setOpen: (open: boolean) => void; onError: (e: string) => void;
-}) {
-  const ref = useDismiss(open, () => setOpen(false));
-  const set = (cmd: string, args: Record<string, unknown>) => invoke(cmd, args).catch(() => {});
-  const setBox = (change: { stats?: MiniStat[]; position?: string; scale?: number }) =>
-    set("set_mini_box", { stats: state.mini_stats, position: state.mini_position, scale: state.mini_scale, ...change });
-  return (
-    <div className="settings-anchor" ref={ref}>
-      <button type="button" className={`q-btn q-btn-secondary q-btn-icon ${open ? "is-on" : ""}`}
-        aria-label="Settings" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <GearIcon />
-      </button>
-      {open && (
-        <div className="settings-panel" role="dialog" aria-label="Settings">
-          {IS_MAC && <MacAccess state={state} onError={onError} />}
-          <div className="settings-group">
-            <h4 className="q-label">Queue and champion select</h4>
-            <Toggle label="Match found notification" hint="While FogChamp is in the background"
-              checked={state.match_found_notify} onChange={() => set("set_match_found_notify", { enabled: !state.match_found_notify })} />
-            <Toggle label="Auto-apply build" hint="Runes, spells and items when you lock in"
-              checked={state.auto_apply} onChange={() => set("set_auto_apply", { enabled: !state.auto_apply })} />
-          </div>
-          <div className="settings-group">
-            <h4 className="q-label">In game</h4>
-            <Toggle label="Voice cues" hint="30 s before dragon, Baron, Herald, Voidgrubs"
-              checked={state.tts_enabled} onChange={() => set("set_tts_enabled", { enabled: !state.tts_enabled })} />
-            {state.tts_enabled && (
-              <div className="settings-sub">
-                <div className="settings-row">
-                  <span className="settings-row-label">Volume</span>
-                  <span className="settings-inline">
-                    <Select label="Voice cue volume" value={String(state.cue_volume)} options={CUE_VOLUMES}
-                      onChange={(v) => set("set_cue_volume", { volume: Number(v) })} />
-                    <button type="button" className="q-btn q-btn-secondary settings-test"
-                      onClick={() => set("speak", { text: "Drake spawning in 30 seconds", test: true })}>Test</button>
-                  </span>
-                </div>
-              </div>
-            )}
-            <div className="settings-row">
-              <span className="settings-row-label">Flash key</span>
-              <Segmented label="Flash key" size="sm" value={state.flash_key}
-                onChange={(key) => set("set_flash_key", { key })}
-                options={[
-                  { value: "auto", label: `Auto${state.flash_key_detected ? ` (${state.flash_key_detected})` : ""}`, title: "Read from your recent games" },
-                  { value: "D", label: "D" }, { value: "F", label: "F" },
-                  { value: "off", label: "OP.GG", title: "Keep OP.GG's order" },
-                ]} />
-            </div>
-            <div className="settings-row">
-              <span className="settings-row-label">Overlay <span className="settings-row-hint">hold TAB</span></span>
-              <Select label="Overlay position" value={state.overlay_position} options={OVERLAY_POSITIONS}
-                onChange={(position) => set("set_overlay_position", { position })} />
-            </div>
-            <Toggle label="Small stats box" hint="Your own numbers, without holding TAB"
-              checked={state.live_stats} onChange={() => set("set_live_stats", { enabled: !state.live_stats })} />
-            {state.live_stats && (
-              <div className="settings-sub">
-                <div className="mini-picks" role="group" aria-label="What the small box shows">
-                  {MINI_STATS.map(m => {
-                    const on = state.mini_stats.includes(m.key);
-                    return (
-                      <button key={m.key} type="button" className={`mini-pick ${on ? "is-on" : ""}`} aria-pressed={on}
-                        onClick={() => {
-                          const stats = on ? state.mini_stats.filter(k => k !== m.key) : [...state.mini_stats, m.key];
-                          if (stats.length > 0) setBox({ stats });
-                        }}>{m.label}</button>
-                    );
-                  })}
-                </div>
-                <div className="settings-row">
-                  <span className="settings-row-label">Position</span>
-                  <Select label="Small box position" value={state.mini_position} options={MINI_POSITIONS}
-                    onChange={(position) => { if (position === "custom") onPlace(); else setBox({ position }); }} />
-                </div>
-                <button type="button" className="q-btn q-btn-secondary settings-test" onClick={onPlace}>Place it on a picture of your game</button>
-                <div className="settings-row">
-                  <span className="settings-row-label">Size</span>
-                  <Select label="Small box size" value={String(Math.round(state.mini_scale * 100))} options={MINI_SCALES}
-                    onChange={(v) => setBox({ scale: Number(v) / 100 })} />
-                </div>
-              </div>
-            )}
-            <div className="settings-row">
-              <span className="settings-row-label">Overlay size</span>
-              <Select label="Overlay size" value={String(Math.round((state.overlay_scale ?? 1) * 100))}
-                options={OVERLAY_SCALES}
-                onChange={(v) => set("set_overlay_style", { scale: Number(v) / 100, opacity: state.overlay_opacity ?? 0.9 })} />
-            </div>
-            <div className="settings-row">
-              <span className="settings-row-label">Overlay background</span>
-              <Select label="Overlay background" value={String(Math.round((state.overlay_opacity ?? 0.9) * 100))}
-                options={OVERLAY_OPACITIES}
-                onChange={(v) => set("set_overlay_style", { scale: state.overlay_scale ?? 1, opacity: Number(v) / 100 })} />
-            </div>
-          </div>
-          {state.recording_supported && (
-            <div className="settings-group">
-              <h4 className="q-label">Recording</h4>
-              <Toggle label="Record games" hint={`Keeps the last 10 · about ${navigator.userAgent.includes("Mac") && state.smaller_files !== false ? "1.1" : "1.6"} GB each`}
-                checked={state.record_games} onChange={() => set("set_record_games", { enabled: !state.record_games })} />
-              {state.record_games && navigator.userAgent.includes("Mac") && (
-                <>
-                  <div className="settings-row">
-                    <span className="settings-row-label">Video format</span>
-                    <Select label="Video format" value={state.smaller_files === false ? "h264" : "hevc"}
-                      options={[{ value: "hevc", label: "HEVC" }, { value: "h264", label: "H.264" }]}
-                      onChange={(v) => set("set_smaller_files", { enabled: v === "hevc" })} />
-                  </div>
-                  <p className="settings-note">
-                    {state.smaller_files === false ? "Bigger files that play almost everywhere. Used from the next game."
-                      : "About a third smaller. Some older PCs and browsers can't play the clips. Used from the next game."}
-                  </p>
-                </>
-              )}
-              {state.record_games && navigator.userAgent.includes("Windows") && (
-                <>
-                  <div className="settings-row">
-                    <span className="settings-row-label">Video encoder</span>
-                    <Select label="Video encoder" value={state.video_encoder} options={VIDEO_ENCODERS}
-                      onChange={(encoder) => set("set_video_encoder", { encoder })} />
-                  </div>
-                  <p className="settings-note">
-                    {state.video_encoder === "gpu" ? "1080p at 60 fps. Stops if the graphics card's encoder fails."
-                      : state.video_encoder === "cpu" ? "720p at 30 fps. Uses some of the processor while you play."
-                      : state.gpu_encoder_failed ? "The graphics card's encoder failed, so games are recorded on the processor (720p, 30 fps). Pick Automatic again to retry."
-                      : "The graphics card (1080p, 60 fps); switches to the processor (720p, 30 fps) if it fails."}
-                  </p>
-                </>
-              )}
-            </div>
-          )}
-          {navigator.userAgent.includes("Windows") && (
-            <div className="settings-group">
-              <h4 className="q-label">Window</h4>
-              <Toggle label="Keep running in the tray" hint="When you close the window"
-                checked={state.close_to_tray} onChange={() => set("set_close_to_tray", { enabled: !state.close_to_tray })} />
-            </div>
-          )}
-          <div className="settings-group">
-            <div className="settings-row">
-              <span className="settings-row-label">Compare me with</span>
-              <Select label="Rank to compare with" value={state.compare_rank}
-                options={[
-                  { value: "own", label: `My own rank (${titleCase(tierToCompare({ compare_rank: "own", ranked: state.ranked }))})` },
-                  ...TIERS.map(t => ({ value: t as string, label: titleCase(t) })),
-                ]}
-                onChange={(rank) => set("set_compare_rank", { rank })} />
-            </div>
-            <p className="settings-note">Averages per role in ranked solo games, measured {MEASURED}. Used for areas to improve, suggested goals and after each game.</p>
-          </div>
-          <div className="settings-group">
-            <div className="settings-row">
-              <span className="settings-row-label">Region <span className="settings-row-hint">for OP.GG data</span></span>
-              <Select label="Region" value={state.region} options={REGIONS}
-                onChange={(region) => set("set_region", { region })} />
-            </div>
-          </div>
-          <div className="settings-group settings-version" title={BUILD_LABEL_TITLE}>
-            <span>FogChamp {__BUILD_INFO__.version}</span>
-            <span className="settings-row-hint">{BUILD_LABEL}</span>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 /** The rank whose averages the player is compared with. */
-function tierToCompare({ compare_rank, ranked }: Pick<AppState, "compare_rank" | "ranked">): Tier {
+export function tierToCompare({ compare_rank, ranked }: Pick<AppState, "compare_rank" | "ranked">): Tier {
   if (isTier(compare_rank)) return compare_rank;
   const own = ranked?.tier.toUpperCase() ?? "";
   return isTier(own) ? own : "GOLD";
@@ -2525,7 +2248,7 @@ function App() {
   const [error, setError] = useState<string | null>(null);
   const [playerProfile, setPlayerProfile] = useState<{ name: string; rank: string; matches: MatchHistoryEntry[] } | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settings, setSettings] = useState<SettingsPage | null>(null);
   const [placing, setPlacing] = useState(false);
   const blocked = macBlocked(state);
   const errorTimeout = useRef<number | null>(null);
@@ -2678,7 +2401,7 @@ function App() {
           {inLobby && page === "home" && lpWeek !== null && lpWeek !== 0 && (
             <span className="home-week">{lpWeek > 0 ? "up" : "down"} {Math.abs(lpWeek)} LP this week</span>
           )}
-          {(isConnected || offline || IS_MAC) && <SettingsMenu state={state} open={settingsOpen} setOpen={setSettingsOpen} onError={showError} onPlace={() => { setSettingsOpen(false); setPlacing(true); }} />}
+          {(isConnected || offline || IS_MAC) && <Settings state={state} page={settings} setPage={setSettings} onError={showError} onPlace={() => { setSettings(null); setPlacing(true); }} />}
         </div>
       </header>
 
@@ -2740,7 +2463,7 @@ function App() {
               {page === "home" && blocked.length > 0 && (
                 <div className="offline-bar" role="status">
                   <span>macOS is blocking {blocked.join(" and ")}.</span>
-                  <button type="button" className="q-btn q-btn-primary" onClick={() => setSettingsOpen(true)}>Fix it</button>
+                  <button type="button" className="q-btn q-btn-primary" onClick={() => setSettings("access")}>Fix it</button>
                 </div>
               )}
               <TiltGate history={playedHistory} />
@@ -2750,7 +2473,7 @@ function App() {
               )}
               {page === "games" && state.recording_supported && (recordings.length > 0 || state.record_games) && (
                 <RecordingsLibrary recordings={recordings} recordingOn={state.record_games}
-                  permission={state.recording_permission} onPermission={() => setSettingsOpen(true)} status={state.recording} champions={champMap} iconUrl={championIconUrl} onWatch={watch} />
+                  permission={state.recording_permission} onPermission={() => setSettings(IS_MAC ? "access" : "recording")} status={state.recording} champions={champMap} iconUrl={championIconUrl} onWatch={watch} />
               )}
               {page === "games" && <MatchHistoryView history={state.match_history} recordingFor={recordingFor} onWatch={watch} mine={{ tier: ownTier, offline, lp: state.lp_history }} />}
             </>

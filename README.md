@@ -16,7 +16,7 @@ The player and the games in the pictures are invented.
 
 ## Changes in this fork
 
-Current version: **0.29.15**. The largest changes come first; see [Version history](#version-history) for what came when.
+Current version: **0.29.16**. The largest changes come first; see [Version history](#version-history) for what came when.
 
 ### New features
 
@@ -59,6 +59,7 @@ Current version: **0.29.15**. The largest changes come first; see [Version histo
 
 | Version | Changes |
 |---|---|
+| **0.29.16** | Settings in a window of their own, in sections: General, Overlay, Recording and, on a Mac, macOS access |
 | **0.29.15** | New LP graph: one clean line in the colour of your rank, with a line for your next promotion; point at it to see each game, or show the last 24 hours, week or month. Item tooltips show the price, one stat per line with the game's icon, and each passive or active under its name. Today's games are now on Home, and the comparison with your rank shows every number, one role at a time. The Games page is called Match history, and its opponents, items and places load much faster |
 | **0.29.14** | The Progress page is gone: all your champions and the comparison with your rank's average are on Home. Recent games show who you played against (the enemy jungler when you jungle). Removed the respawn countdown on the TAB overlay and the ward tips in champion select |
 | **0.29.13** | Champion select leaves out build options with fewer than 100 games, unless everybody picks them. Recordings on Macs with Apple silicon are about a third smaller (HEVC; H.264 can be chosen in Settings). The small stats box no longer slides off the right edge or shows a line below it. The mouse pointer hides with the controls in a fullscreen recording |
@@ -214,15 +215,11 @@ Built with **Tauri** (Rust) + **React** (TypeScript). Lightweight (about 4 MB to
 - **macOS** — needs macOS 13 or later and the Screen Recording permission (asked when you turn it on)
 - **Windows (beta)** — Windows Graphics Capture + Media Foundation. Records the game window with only the game's own audio, so voice chat and music stay out (Windows 10 2004 or later; older versions record all system audio). Use **Borderless** or **Windowed** display mode: exclusive Fullscreen may produce no video
 
-### Settings (gear menu in the header)
-- Region selector
-- Auto-apply toggle
-- Match found notification toggle (native notification when the ready check pops while FogChamp is in the background; you still accept in the client)
-- Voice cues toggle (TTS audio alerts during the game)
-- Record games toggle (macOS and Windows)
-- Flash key (auto-detected from your recent games, or forced to D / F)
-- Overlay position selector (Off / Top-Left / Top-Right / Bottom-Left / Bottom-Right / Center)
-- All settings persisted across sessions
+### Settings (the gear in the header)
+- **General** — region, the rank you are compared with, applying the build when you lock in, your Flash key (found from your recent games, or D / F), the match found notification (you still accept in the client), voice cues and their volume, and on Windows whether closing the window keeps the app in the tray
+- **Overlay** — the TAB overlay (on or off, position, size, background) and the small stats box (which numbers, where and how big)
+- **Recording** — on or off, the video format on a Mac, or what does the encoding on Windows
+- **macOS access** — what macOS allows the app, with a button for each
 
 ---
 
