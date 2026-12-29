@@ -8,7 +8,7 @@
 
 ## Changes in this fork
 
-Current version: **0.29.13**. The largest changes come first; see [Version history](#version-history) for what came when.
+Current version: **0.29.14**. The largest changes come first; see [Version history](#version-history) for what came when.
 
 ### New features
 
@@ -51,6 +51,7 @@ Current version: **0.29.13**. The largest changes come first; see [Version histo
 
 | Version | Changes |
 |---|---|
+| **0.29.14** | The Progress page is gone: all your champions and the comparison with your rank's average are on Home. Recent games show who you played against (the enemy jungler when you jungle). Removed the respawn countdown on the TAB overlay and the ward tips in champion select |
 | **0.29.13** | Champion select leaves out build options with fewer than 100 games, unless everybody picks them. Recordings on Macs with Apple silicon are about a third smaller (HEVC; H.264 can be chosen in Settings). The small stats box no longer slides off the right edge or shows a line below it. The mouse pointer hides with the controls in a fullscreen recording |
 | **0.29.12** | Champion select lists the options for runes, core items, spells, start items, boots and skill order, with win rate, games and pick rate. A click puts one in the client, and it stays chosen when the build is adjusted to your lane opponent |
 | **0.29.11** | New version of the logo: the mid lane is a rising graph, your base a record button. The recording review also shows your good plays, with a switch between all, good plays and mistakes. Teasers of your really good plays after a game. The player list shows the rank everyone had when the game started |
@@ -132,7 +133,6 @@ Built with **Tauri** (Rust) + **React** (TypeScript). Lightweight (about 4 MB to
 - **All-lanes matchup prediction** — per-position FAVORED/EVEN/UNFAVORED verdict for every ally-vs-enemy pairing with early/late game deltas
 - **Trinket recommendation** — yellow / sweeping / blue ward suggested by your role + invisible threats + ranged poke detection
 - **Build style labels** — runes/spells/items alternative tabs labeled `Popular` (highest pick rate) or `Best WR` (highest win rate) so you can pick by style
-- **Ward placement tips** — timeline of suggested ward spots (0:30, 3:00, 5:30…) for your role, adjusted by the enemy jungler's archetype (ganker / farmer / invader)
 - **Matchup analysis by level** — phase-by-phase power comparison (early/mid/late) with actionable tips like "avoid trades level 1-3" or "power spike at level 6"
 - **Level-by-level plan** — 18-level timeline vs your lane opponent with a contextual action per level (e.g. "Lvl 3 trade", "All-in con R", "Farm lado opuesto", "R2 + obj"). Calculates per-level advantage from power curves + spike bonuses + ult-strength comparison, laid out as a 9×2 grid under the matchup phases, with spike levels marked and each level edged green where you are ahead and red where you should play safe. Full coverage for all 172 champions. Hover any level to see a coach-style tip in the detail card
 - **Matchup notebook** — write your own note per matchup ("vs Leona: don't fight at level 2, wait for her E") and it shows under the lane plan the next time you meet that champion; your own record against them from your recent games sits next to the matchup win rate (games, W-L, KDA; in your lane when the role matches, otherwise labelled as games where they were on the enemy team). The note is shown again on the post-game screen. Notes are stored locally in the app's config
@@ -146,16 +146,16 @@ Built with **Tauri** (Rust) + **React** (TypeScript). Lightweight (about 4 MB to
 ### Lobby
 - **Daily summary** — games played today, W/L, winrate, current streak, LP net, best KDA of the day, and total time played. Time turns yellow >3h and red >5h with a "consider a break" hint
 - **Tilt gate** — after 3+ ranked losses in under 2 hours, a soft banner shows your personal historic winrate after a 3-loss streak (e.g. "drops from 48% to 31%") to encourage a break
-- **Champion pool** — for your main role(s) on Summoner's Rift, sorts your own champions into *Core* (at or above your average on that role with a winning record), *Practice* (promising, few games) and *Consider dropping* (clearly below your own average). Each champion is scored against your average on the role — KDA, CS, gold and damage per minute (vision instead of CS and damage for supports) — with honest sample sizes: 6+ games for Core or Consider dropping, 3–5 for Practice, and dropping only when the gap is larger than normal game-to-game variation. ARAM, other laneless modes and the Practice Tool stay out
-- **Improvement priorities** — top 3 areas to improve based on your ranked history vs elo benchmarks, with visual bars and actionable advice
-- **Goal per game** — pick one goal (deaths ≤ N, CS/min, vision score/min, kill participation or damage share ≥ N) with a target suggested from your own recent average for your main role. Every ranked or normal game is checked against it after the game ("Goal ≤ 5 deaths · 3 ✓"), and the lobby shows the last 7 days: games, how many met, and the metric's trend against the target
+- **Champion pool** — *All champions* on Home: for your main role(s) on Summoner's Rift, sorts your own champions into *Core* (at or above your average on that role with a winning record), *Practice* (promising, few games) and *Consider dropping* (clearly below your own average). Each champion is scored against your average on the role — KDA, CS, gold and damage per minute (vision instead of CS and damage for supports) — with honest sample sizes: 6+ games for Core or Consider dropping, 3–5 for Practice, and dropping only when the gap is larger than normal game-to-game variation. ARAM, other laneless modes and the Practice Tool stay out
+- **Below your rank's average** — on Home: the three numbers furthest below the average for your rank and role, with a tip for each on a click
+- **Goal per game** — pick one goal (deaths ≤ N, CS/min, vision score/min, kill participation or damage share ≥ N) with a target suggested from your own recent average for your main role. Every ranked or normal game is checked against it after the game ("Goal ≤ 5 deaths · 3 ✓"), and Home shows your last ten games against the target, with your average
 - **Match history** — recent games with champion icon, result, KDA, duration, and relative timestamps
 - **Mode filters** — filter by All, Ranked, Normal, or ARAM
 - **Practice Tool excluded** — Practice Tool games appear in the history marked "P" but never count towards win rate, streaks, the daily summary or improvement stats
 - **Recordings library** — your recorded games with disk usage, a Kept tab, and Watch / Keep / Delete on each (delete can be undone for a few seconds)
 - **Champion filter** — filter match history by your top 5 most-played champions
 - **Win/loss stats** — win rate percentage and current win/loss streak detection
-- **LP progress chart** — SVG line chart tracking LP changes over time (up to 50 data points) with bezier curves and color-coded gains/losses
+- **LP graph** — on Home: your rank readings over a band for each division (up to 50 readings)
 - **Champion stats bar** — top 5 champions by games played with win rate badges
 - **Hero splash background** — dynamic background using your most-played champion's splash art
 
@@ -173,7 +173,6 @@ Built with **Tauri** (Rust) + **React** (TypeScript). Lightweight (about 4 MB to
 - **Objective timers** — your team's Baron buff (3:00) and Elder Dragon buff (2:30), and Dragon Soul
 - **Objective spawn windows** — Drake / Voidgrubs / Herald / Baron next-spawn chips when ≤90s, urgent pulse at ≤30s, dashed border indicating the team that took the last instance. Season 2026 timings (Drake 5:00, Voidgrubs 8:00 single, Herald 15:00 single, Baron 20:00 with 6:00 respawn)
 - **Objective feed** — dragons, baron, herald, turrets, inhibitors, and multikills with timestamps
-- **Death timer prediction** — when an enemy dies, computes expected respawn from the official BRW table per level + post-15min time factor. Shows `💀 MID 28s` countdown until they're back
 - **Voice cues (TTS)** — optional audio alerts for time-critical events that you can't see in the visual overlay during play. Uses macOS `say` (Samantha voice) or Windows SAPI (en-US). Toggle from the settings menu. Currently speaks:
   - *"Drake spawning in 30 seconds"* — once per spawn instance for Drake / Voidgrubs / Herald / Baron
 - **In-game overlay** — hold TAB to show a compact overlay with gold in items, lane gold diffs, your build and skill order, your matchup note and objective timers. Borderless windowed mode, configurable position
@@ -309,10 +308,8 @@ pnpm tauri build
 4. **Auto-apply** — writes runes, summoner spells, and item sets directly to the League client via LCU endpoints.
 5. **Draft analysis** — as enemies are revealed, it calculates matchup win rates, power curves, damage composition, generates pick/ban recommendations, adaptive item suggestions, a game prediction, and an 18-level action plan against your lane opponent (combining interpolated power curves, per-champion spike levels, and ult-strength comparison).
 6. **Live game data** — during a match, polls the Live Client Data API (port 2999) every second for real-time KDA, CS, gold, items, ward score, and game events. Records snapshots every 30s for post-game phase analysis.
-7. **Live timers** — derived from the polled data:
-   - **Death timer**: official BRW (base respawn wait) table by level × post-15min time factor for accurate countdowns.
-8. **Voice cues** — `say` on macOS or Windows SAPI for objective spawns, once per spawn.
-9. **Overlay** — a second transparent window (hold TAB) shows compact live game info on top of the game (Windows borderless windowed).
+7. **Voice cues** — `say` on macOS or Windows SAPI for objective spawns, once per spawn.
+8. **Overlay** — a second transparent window (hold TAB) shows compact live game info on top of the game (Windows borderless windowed).
 10. **Post-game analysis** — computes gold timeline, death impacts, per-phase stats, and elo comparison from collected snapshots.
 11. **Game recording** — when the game window appears, it is captured and hardware-encoded to MP4 next to a JSON file with the key moments, gold timeline and the offset between video time and game time, so every marker lands on the right frame.
 12. **State sync** — the backend emits `app-state-changed` events to the React frontend, which re-renders reactively.

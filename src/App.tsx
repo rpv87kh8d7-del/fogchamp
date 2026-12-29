@@ -1328,24 +1328,6 @@ function isAramQueue(queueName: string): boolean {
   return q.includes("aram") || q.includes("howling abyss") || q.includes("all random");
 }
 
-// Predict champion respawn delay from the wiki formula:
-// BRW (base respawn wait) by level × time factor that ramps after minute 15.
-function predictRespawn(level: number, gameTime: number): number {
-  const brw = [10, 10, 10, 12, 12, 14, 16, 20, 25, 28, 32.5, 35, 37.5, 40, 42.5, 45, 47.5, 50, 52.5];
-  const idx = Math.max(1, Math.min(18, level));
-  const base = brw[idx - 1];
-  let factor = 0;
-  if (gameTime > 15 * 60) {
-    if (gameTime <= 25 * 60) {
-      factor = ((gameTime - 15 * 60) / 30) * 0.00425;
-    } else {
-      factor = 0.1425 + ((gameTime - 25 * 60) / 30) * 0.003;
-    }
-    factor = Math.min(0.5, factor);
-  }
-  return base * (1 + factor);
-}
-
 function buildLevelPlan(yourId: number, enemyId: number, position?: string): LevelPlanEntry[] {
   const your = getCurve(yourId);
   const enemy = getCurve(enemyId);
@@ -2530,7 +2512,7 @@ function App() {
   const errorTimeout = useRef<number | null>(null);
   const recordings = useRecordings();
   const [watching, setWatching] = useState<{ id: string; at?: number; review?: { title: string; items: ReviewItem[]; index: number; show?: ReviewShow } } | null>(null);
-  const [page, setPage] = useState<"home" | "games" | "progress">("home");
+  const [page, setPage] = useState<"home" | "games">("home");
   const [champMap, setChampMap] = useState<ChampionMap>({});
   const playerSeek = useRef<((t: number) => void) | null>(null);
   const watch = (rec: Recording, at?: number) => setWatching({ id: rec.id, at });
@@ -2655,7 +2637,7 @@ function App() {
           {inLobby && state.match_history.length > 0 && (
             <div className="home-tabs">
               <Segmented label="Page" value={page} onChange={setPage}
-                options={[{ value: "home", label: "Home" }, { value: "games", label: "Games" }, { value: "progress", label: "Progress" }]} />
+                options={[{ value: "home", label: "Home" }, { value: "games", label: "Games" }]} />
             </div>
           )}
         </div>
@@ -2747,18 +2729,6 @@ function App() {
                 <Home offline={offline} history={playedHistory} lp={state.lp_history} goal={state.game_goal} outcomes={state.goal_history} tracked={tracked} tier={compareTier} ownTier={ownTier}
                   recordings={recordings} recordingFor={recordingFor} onReview={startReview} onWatch={watch} onAll={() => setPage("games")} />
               )}
-              {page === "progress" && <div className="lobby-grid">
-                {/* Your champions and what to improve on the left; this week's goal
-                    and LP on the right, so the two columns end close together. */}
-                <div className="lobby-side">
-                  <ChampionPool history={playedHistory} />
-                  <ImprovementPanel history={playedHistory} tier={compareTier} />
-                </div>
-                <div className="lobby-side">
-                  <GoalPanel goal={state.game_goal} outcomes={state.goal_history} history={playedHistory} tier={compareTier} />
-                  {state.lp_history.length >= 2 && <LpChart history={state.lp_history} />}
-                </div>
-              </div>}
               {page === "games" && <DailySummary history={playedHistory} lpHistory={state.lp_history} />}
               {page === "games" && state.recording_supported && (recordings.length > 0 || state.record_games) && (
                 <RecordingsLibrary recordings={recordings} recordingOn={state.record_games}
@@ -2974,7 +2944,7 @@ function App() {
               <ThreatsPanel enemies={state.draft.enemies} pool={state.build_alternatives?.item_pool} />
             )}
             {state.draft && !isAram && state.assigned_position && hasChampion && (
-              <VisionPanel myPos={state.assigned_position} enemies={state.draft.enemies} />
+              <TrinketPanel myPos={state.assigned_position} enemies={state.draft.enemies} />
             )}
           </div>
           </div> {/* close cs-main */}
@@ -3330,7 +3300,7 @@ function PoolItemSetsButton({ role, champs }: { role: RoleKey; champs: number[] 
 
 /** Lobby panel: which of your own champions to play more, keep practising or
  *  bench, per main role, judged against your own average on that role. */
-function ChampionPool({ history }: { history: MatchHistoryEntry[] }) {
+export function ChampionPool({ history, onClose }: { history: MatchHistoryEntry[]; onClose: () => void }) {
   const roles = useMemo(() => analyzeChampionPool(history), [history]);
   const [picked, setPicked] = useState<RoleKey | null>(null);
   if (roles.length === 0) return null;
@@ -3368,8 +3338,12 @@ function ChampionPool({ history }: { history: MatchHistoryEntry[] }) {
   };
 
   return (
-    <section className="champ-pool q-card" aria-label="Champion pool">
-      <SectionLabel meta={`${titleCase(role)} · ${pool.games} games · ${Math.round(pool.winRate * 100)}% win rate`}>Champion pool</SectionLabel>
+    <section className="champ-pool home-card" aria-label="Your champions">
+      <div className="pool-title">
+        <h2>Your champions</h2>
+        <span className="home-sub">{`${titleCase(role)} · ${pool.games} games · ${Math.round(pool.winRate * 100)}% win rate`}</span>
+        <button type="button" className="home-link" onClick={onClose}>Show less</button>
+      </div>
       {roles.length > 1 && (
         <Segmented size="sm" label="Role" value={pool.role} onChange={setPicked}
           options={roles.map(r => ({ value: r.role, label: `${titleCase(roleName(r.role))} · ${r.games}` }))} />
@@ -3550,7 +3524,8 @@ export function roleName(role: string): string {
   return ({ TOP: "top", JUNGLE: "jungle", MIDDLE: "mid", BOTTOM: "bot", UTILITY: "support" } as Record<string, string>)[role] ?? role.toLowerCase();
 }
 
-function ImprovementPanel({ history, tier }: { history: MatchHistoryEntry[]; tier: Tier }) {
+export function RankGaps({ history, tier }: { history: MatchHistoryEntry[]; tier: Tier }) {
+  const [tips, setTips] = useState(false);
   const tierLabel = titleCase(tier);
 
   // Prefer ranked (solo/duo + flex). If we have <5, fall back to ranked +
@@ -3612,58 +3587,31 @@ function ImprovementPanel({ history, tier }: { history: MatchHistoryEntry[]; tie
 
   priorities.sort((a, b) => b.gap - a.gap);
   const top3 = priorities.slice(0, 3);
+  const average = `${tierLabel}${roleLabel ? ` ${roleName(roleLabel)}` : ""} average`;
 
-  const sampleLabel = usingNormals ? `${n} recent SR games` : `${n} ranked games`;
-  const subText = roleLabel
-    ? `vs ${tierLabel} ${roleName(roleLabel)} · ${sampleLabel}`
-    : `vs ${tierLabel} · ${sampleLabel}`;
-
-  // Empty state: every flagged metric is at or above the role-adjusted target.
-  // Surface the closest-to-target metric instead of hiding the panel entirely
-  // so the user always has feedback on what's happening.
-  if (top3.length === 0) {
-    const allMetrics = [
-      { metric: "Vision/min", val: avgVisionMin, ref: bench.vision_min, fmt: (v: number) => v.toFixed(2) },
-      { metric: "KDA", val: avgKda, ref: bench.kda, fmt: (v: number) => v.toFixed(1) },
-      { metric: "Gold/min", val: avgGoldMin, ref: bench.gold_min, fmt: (v: number) => Math.round(v).toString() },
-    ];
-    const closest = allMetrics
-      .map(m => ({ ...m, lead: (m.val - m.ref) / m.ref }))
-      .sort((a, b) => a.lead - b.lead)[0];
-    return (
-      <section className="improve-panel q-card" aria-label="Areas to improve">
-        <SectionLabel meta={subText}>Areas to improve</SectionLabel>
-        <div className="improve-empty">
-          <div className="improve-empty-title">
-            <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l4 4 10-10" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
-            On track across the board for {tierLabel}{roleLabel ? ` ${roleName(roleLabel)}` : ""}
-          </div>
-          <div className="improve-empty-body">
-            Closest to baseline: <strong>{closest.metric}</strong> at {closest.fmt(closest.val)} (target {closest.fmt(closest.ref)}, {closest.lead < 0 ? "−" : "+"}{Math.abs(closest.lead * 100).toFixed(0)}%).
-            Focus on macro: objective tempo, warding before fights, and teamfight positioning.
-          </div>
-        </div>
-      </section>
-    );
-  }
+  // Nothing over 5% below it: name what is weakest instead of hiding the row.
+  const closest = [
+    { metric: "Vision/min", val: avgVisionMin, ref: bench.vision_min, digits: 2 },
+    { metric: "KDA", val: avgKda, ref: bench.kda, digits: 1 },
+    { metric: "Gold/min", val: avgGoldMin, ref: bench.gold_min, digits: 0 },
+  ].sort((a, b) => a.val / a.ref - b.val / b.ref)[0];
 
   return (
-    <section className="improve-panel q-card" aria-label="Areas to improve">
-      <SectionLabel meta={subText}>Areas to improve</SectionLabel>
-      {top3.map((p, i) => (
-        <div key={i} className="improve-row">
-          <span className="improve-metric">{p.metric}</span>
-          <div className="improve-bar-track">
-            <div className="improve-bar-fill" style={{ width: `${Math.min((1 - p.gap) * 100, 100)}%` }} />
+    <section className="home-card home-gaps" aria-label={`You against the ${average}`}>
+      <div className="home-gaps-head">
+        <h2>{top3.length > 0 ? `Below the ${average}` : `On par with the ${average}`}</h2>
+        <span className="home-sub">{usingNormals ? `${n} recent games` : `${n} ranked games`}</span>
+      </div>
+      {top3.length === 0
+        ? <p className="home-sub home-grow">Your weakest number: {closest.metric} at {closest.val.toFixed(closest.digits)}, average {closest.ref.toFixed(closest.digits)}.</p>
+        : top3.map(p => (
+          <div key={p.metric} className="home-gap">
+            <div className="home-sub">{p.metric}</div>
+            <div className="home-gap-values"><strong>{p.yours}</strong><span>average {p.target}</span></div>
+            {tips && <p>{p.tip}.</p>}
           </div>
-          <span className="improve-values">
-            <span className="improve-yours">{p.yours}</span>
-            <span className="improve-sep">/</span>
-            <span className="improve-target">{p.target}</span>
-          </span>
-          <span className="improve-tip">{p.tip}</span>
-        </div>
-      ))}
+        ))}
+      {top3.length > 0 && <button type="button" className="home-link" aria-expanded={tips} onClick={() => setTips(!tips)}>{tips ? "Hide tips" : "Show tips"}</button>}
     </section>
   );
 }
@@ -3681,7 +3629,6 @@ export const GOAL_METRICS: Record<GoalMetric, { label: string; unit: string; atM
 
 /** Queues a goal is checked in (mirrors GOAL_QUEUES in lib.rs). */
 export const GOAL_QUEUES = [420, 440, 400, 430, 490];
-const WEEK_MS = 7 * 24 * 3600 * 1000;
 
 export function formatGoalValue(metric: GoalMetric, v: number): string {
   const m = GOAL_METRICS[metric];
@@ -3776,6 +3723,8 @@ export function GoalEditor({ goal, outcomes, history, tier, onDone, cancellable 
     } catch (e) { setError(String(e)); }
   }
 
+  const remove = () => invoke("set_game_goal", { metric: null, target: null }).then(() => onDone?.(), e => setError(String(e)));
+
   return (
     <div className="goal-editor">
       <div className="goal-editor-row">
@@ -3798,97 +3747,10 @@ export function GoalEditor({ goal, outcomes, history, tier, onDone, cancellable 
           {goal ? "Save goal" : "Set goal"}
         </button>
         {onDone && cancellable && <button type="button" className="q-btn q-btn-secondary goal-btn" onClick={onDone}>Cancel</button>}
+        {goal && <button type="button" className="goal-link goal-remove" onClick={remove}>Remove goal</button>}
       </div>
       {error && <div className="goal-error">{error}</div>}
     </div>
-  );
-}
-
-/** The metric over the week, oldest left, against the current target. */
-function GoalSparkline({ outcomes, goal }: { outcomes: GoalOutcome[]; goal: GameGoal }) {
-  const w = 280, h = 52, padX = 6, padY = 7;
-  const values = outcomes.map(o => o.value);
-  let lo = Math.min(goal.target, ...values), hi = Math.max(goal.target, ...values);
-  if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
-  const x = (i: number) => outcomes.length === 1 ? w / 2 : padX + (i / (outcomes.length - 1)) * (w - padX * 2);
-  const y = (v: number) => padY + (1 - (v - lo) / (hi - lo)) * (h - padY * 2);
-  const path = outcomes.map((o, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(o.value).toFixed(1)}`).join(" ");
-  const day = (t: number) => new Date(t).toLocaleDateString(undefined, { weekday: "short", day: "numeric" });
-  return (
-    <figure className="goal-spark-fig">
-    <svg className="goal-spark" viewBox={`0 0 ${w} ${h}`} role="img"
-      aria-label={`${GOAL_METRICS[goal.metric].label} in the last ${outcomes.length} games: ${values.map(v => formatGoalValue(goal.metric, v)).join(", ")}`}>
-      <line className="goal-spark-target" x1={0} x2={w} y1={y(goal.target)} y2={y(goal.target)} />
-      {outcomes.length > 1 && <path className="goal-spark-line" d={path} />}
-      {outcomes.map((o, i) => (
-        <circle key={o.game_id} className={o.met ? "is-met" : "is-missed"} cx={x(i)} cy={y(o.value)} r={3.5}>
-          <title>{`${formatGoalValue(o.metric, o.value)} · ${new Date(o.timestamp).toLocaleDateString(undefined, { weekday: "short", day: "numeric" })}`}</title>
-        </circle>
-      ))}
-    </svg>
-      <figcaption className="goal-spark-legend">
-        <span><i className="goal-spark-key" aria-hidden="true" />Target {formatGoalValue(goal.metric, goal.target)}</span>
-        {outcomes.length > 1 && <span>{day(outcomes[0].timestamp)} – {day(outcomes[outcomes.length - 1].timestamp)}</span>}
-      </figcaption>
-    </figure>
-  );
-}
-
-function GoalPanel({ goal, outcomes, history, tier }: {
-  goal: GameGoal | null; outcomes: GoalOutcome[]; history: MatchHistoryEntry[]; tier: Tier;
-}) {
-  const [editing, setEditing] = useState(false);
-
-  if (!goal || editing) {
-    return (
-      <section className="goal-panel q-card" aria-label="Goal">
-        <SectionLabel meta={goal ? "change goal" : "checked after each game"}>Goal</SectionLabel>
-        {!goal && <p className="goal-intro">Pick one thing to work on. Each ranked or normal game is checked against it.</p>}
-        <GoalEditor key={goal ? `${goal.metric}-${goal.target}` : "new"} goal={goal} outcomes={outcomes}
-          history={history} tier={tier} onDone={goal ? () => setEditing(false) : undefined} />
-      </section>
-    );
-  }
-
-  const since = Date.now() - WEEK_MS;
-  const week = outcomes.filter(o => o.metric === goal.metric && o.timestamp >= since);
-  const met = week.filter(o => o.met).length;
-  const avg = week.length ? week.reduce((s, o) => s + o.value, 0) / week.length : null;
-
-  return (
-    <section className="goal-panel q-card" aria-label="Goal">
-      <SectionLabel meta="last 7 days">Goal</SectionLabel>
-      <div className="goal-head">
-        <span className="goal-current">{goalText(goal)}</span>
-        <div className="goal-head-actions">
-          <button type="button" className="q-btn q-btn-secondary goal-btn" onClick={() => setEditing(true)}>Change</button>
-          <button type="button" className="q-btn q-btn-secondary goal-btn" onClick={() => invoke("set_game_goal", { metric: null, target: null })}>Clear</button>
-        </div>
-      </div>
-      {week.length === 0 ? (
-        <p className="goal-intro">No games with this goal in the last 7 days yet.</p>
-      ) : (
-        <>
-          <div className="goal-stats">
-            <div className="daily-stat">
-              <span className="goal-stat-value">{week.length}</span>
-              <span className="daily-stat-label">{week.length === 1 ? "game" : "games"}</span>
-            </div>
-            <div className="daily-stat">
-              <span className="goal-stat-value">{met}<span className="goal-stat-of"> / {week.length}</span></span>
-              <span className="daily-stat-label">met</span>
-            </div>
-            {avg !== null && (
-              <div className="daily-stat">
-                <span className="goal-stat-value">{formatGoalValue(goal.metric, avg)}</span>
-                <span className="daily-stat-label">average</span>
-              </div>
-            )}
-          </div>
-          <GoalSparkline outcomes={week} goal={goal} />
-        </>
-      )}
-    </section>
   );
 }
 
@@ -3999,25 +3861,6 @@ export function LpLine({ history }: { history: LpEntry[] }) {
         <span className="lp-now" style={{ top: `${y(now)}%` }} />
       </div>
     </div>
-  );
-}
-
-function LpChart({ history }: { history: LpEntry[] }) {
-  const first = history[0];
-  const last = history[history.length - 1];
-  const diff = lpDiff(history);
-  return (
-    <section className="lp-chart-container q-card" aria-label="LP progress">
-      <div className="q-section-head">
-        <h3 className="q-label">LP progress</h3>
-        <span className={`lp-diff ${diff >= 0 ? "is-up" : "is-down"}`}>{diff >= 0 ? "+" : "−"}{Math.abs(diff)} LP</span>
-      </div>
-      <LpLine history={history} />
-      <div className="lp-chart-axis">
-        <span>{lpDay(first)} · {lpRankLabel(first)} {first.lp} LP</span>
-        <span>Now · {lpRankLabel(last)} {last.lp} LP</span>
-      </div>
-    </section>
   );
 }
 
@@ -4485,11 +4328,7 @@ interface LaneMatchup {
 
 // Trinket recommendation
 type TrinketKind = "yellow" | "sweeping" | "blue";
-const TRINKET_INFO: Record<TrinketKind, { name: string; desc: string }> = {
-  yellow: { name: "Stealth Ward", desc: "1 charge, places a stealth ward (90s vision)" },
-  sweeping: { name: "Oracle Lens", desc: "Reveals & disables nearby invisible wards & traps" },
-  blue: { name: "Farsight Alteration", desc: "Long-range scouting ward that doesn't grant vision around it" },
-};
+const TRINKET_NAMES: Record<TrinketKind, string> = { yellow: "Stealth Ward", sweeping: "Oracle Lens", blue: "Farsight Alteration" };
 
 function recommendTrinket(myPos: string, enemies: DraftPlayer[]): { kind: TrinketKind; reason: string } {
   const pos = (myPos || "").toLowerCase();
@@ -4517,104 +4356,20 @@ function recommendTrinket(myPos: string, enemies: DraftPlayer[]): { kind: Trinke
   return { kind: "yellow", reason: "Default lane control — ward bushes and objectives" };
 }
 
-// Ward placement tips by role + enemy jungler archetype
-type JunglerStyle = "ganker" | "farmer" | "invader";
-const JUNGLER_STYLES: Record<number, JunglerStyle> = {
-  // Gankers: high CC, fast clear-to-gank
-  64: "ganker", 60: "ganker", 5: "ganker", 113: "ganker", 79: "ganker", 78: "ganker",
-  111: "ganker", 154: "ganker", 421: "ganker", 254: "ganker", 234: "ganker",
-  240: "ganker", 32: "ganker", 102: "ganker", 120: "ganker", 233: "ganker",
-  // Farmers: scale with full clears, contest mid-late
-  76: "farmer", 11: "farmer", 19: "farmer", 36: "farmer", 9: "farmer", 75: "farmer",
-  62: "farmer", 6: "farmer", 200: "farmer", 35: "farmer", 121: "farmer",
-  // Invaders: contest enemy buffs early
-  107: "invader", 28: "invader", 91: "invader", 141: "invader",
-  77: "invader", 2: "invader", 245: "invader", 80: "invader",
-};
-
-function getJunglerStyle(id: number): JunglerStyle {
-  return JUNGLER_STYLES[id] || "farmer";
-}
-
-interface WardTip { time: string; spot: string; }
-
-function getWardTips(myPos: string, enemyJunglerId: number | null): WardTip[] {
-  const pos = (myPos || "").toLowerCase();
-  const style = enemyJunglerId ? getJunglerStyle(enemyJunglerId) : "farmer";
-
-  if (pos.startsWith("top")) {
-    if (style === "ganker") return [
-      { time: "0:30", spot: "Tri-bush (blue side) / River bush (red side)" },
-      { time: "3:00", spot: "Lane bush opposite to your side" },
-      { time: "5:30", spot: "Deep ward in their jungle entrance" },
-    ];
-    if (style === "invader") return [
-      { time: "0:30", spot: "River bush — they may invade top early" },
-      { time: "2:00", spot: "Their topside jungle entrance" },
-      { time: "5:30", spot: "Tri-bush + river when herald spawns" },
-    ];
-    return [
-      { time: "1:00", spot: "River bush near tri" },
-      { time: "5:00", spot: "Deep ward by their raptors / Krugs" },
-      { time: "7:00", spot: "Set up Herald vision" },
-    ];
-  }
-  if (pos.startsWith("jun")) return [
-    { time: "0:00", spot: "Watch lvl 1 invade — ward your strong-side buff" },
-    { time: "3:00", spot: "Scuttle bush before contesting" },
-    { time: "4:30", spot: "Track enemy jungle path via wards on routes" },
-  ];
-  if (pos.startsWith("mid") || pos === "middle") {
-    if (style === "ganker") return [
-      { time: "1:30", spot: "Side river bush facing the strongest gank lane" },
-      { time: "3:30", spot: "Pixel bush in your river" },
-      { time: "6:00", spot: "Drop control ward in their bot/top river when ahead" },
-    ];
-    return [
-      { time: "1:30", spot: "Lane bush on the side jungle is pathing toward" },
-      { time: "5:00", spot: "Scuttle bush + raptors deep ward" },
-      { time: "7:30", spot: "Setup vision for first dragon" },
-    ];
-  }
-  if (pos.startsWith("bot") || pos === "adc") return [
-    { time: "0:30", spot: "Tri-bush (blue side) / River bush (red side)" },
-    { time: "3:00", spot: "Pixel bush before lvl 6 to spot jungler" },
-    { time: "6:00", spot: "Dragon pit + control ward on river" },
-  ];
-  if (pos.startsWith("uti") || pos.startsWith("sup")) return [
-    { time: "0:00", spot: "Lane bush before minions spawn" },
-    { time: "2:30", spot: "Pixel bush / tri-bush to spot ganks" },
-    { time: "4:30", spot: "River + control ward in dragon pit" },
-    { time: "8:00", spot: "Track scuttle, ward enemy jungle entrances" },
-  ];
-  return [];
-}
-
-function VisionPanel({ myPos, enemies }: { myPos: string; enemies: DraftPlayer[] }) {
-  const visibleEnemies = enemies.filter(e => e.champion_id > 0);
-  if (visibleEnemies.length === 0) return null;
-  const enemyJgl = visibleEnemies.find(e => (e.position || "").toLowerCase().startsWith("jun"));
-  const tips = getWardTips(myPos, enemyJgl?.champion_id ?? null);
+function TrinketPanel({ myPos, enemies }: { myPos: string; enemies: DraftPlayer[] }) {
+  if (!enemies.some(e => e.champion_id > 0)) return null;
   const rec = recommendTrinket(myPos, enemies);
-  const info = TRINKET_INFO[rec.kind];
   return (
     <section className="csel-side">
-      <SectionLabel meta={enemyJgl ? `vs ${getJunglerStyle(enemyJgl.champion_id)} jungler` : undefined}>Vision</SectionLabel>
+      <SectionLabel>Trinket</SectionLabel>
       <div className="csel-trinket">
         {/* The trinkets' own icons: Stealth Ward, Oracle Lens, Farsight Alteration. */}
         <ItemIcon id={rec.kind === "yellow" ? 3340 : rec.kind === "sweeping" ? 3364 : 3363} size={30} />
         <div>
-          <b>{info.name}</b>
+          <b>{TRINKET_NAMES[rec.kind]}</b>
           <span>{rec.reason}</span>
         </div>
       </div>
-      {tips.length > 0 && (
-        <div className="csel-wards">
-          {tips.map((t, i) => (
-            <div key={i} className="csel-ward"><span>{t.time}</span><span>{t.spot}</span></div>
-          ))}
-        </div>
-      )}
     </section>
   );
 }
@@ -6555,10 +6310,6 @@ function OverlayApp() {
   // --- All hooks below this line MUST be called unconditionally on every render.
   //     Effects guard internally on missing state instead of using an early return. ---
 
-  // Death timer prediction
-  const deathTrack = useRef<Map<string, { prevDeaths: number; deathTime: number; level: number; deathLevel: number }>>(new Map());
-  const [deadEnemies, setDeadEnemies] = useState<Array<{ key: string; pos: string; champId: number; remaining: number }>>([]);
-
   // What the voice cues have already said, in game time. This window lives as
   // long as the app, so it must start over with each game: otherwise the first
   // dragon was only announced in the first game of a session.
@@ -6568,50 +6319,9 @@ function OverlayApp() {
     const t = state?.live_game?.live_data?.game_time;
     if (state && !state.live_game || (t != null && t < lastGameTime.current - 30)) {
       objSpoken.clear();
-      deathTrack.current.clear();
       lastGameTime.current = 0;
     }
     if (t != null) lastGameTime.current = t;
-  }, [state]);
-
-  useEffect(() => {
-    const game = state?.live_game;
-    const ld = game?.live_data;
-    if (!game || !ld || isAramQueue(game.queue_name)) {
-      setDeadEnemies([]);
-      return;
-    }
-    const gameTime = ld.game_time;
-    const dead: Array<{ key: string; pos: string; champId: number; remaining: number }> = [];
-
-    for (const enemy of game.enemies) {
-      if (!enemy.live) continue;
-      const key = enemy.summoner_name || `${enemy.position}_${enemy.champion_id}`;
-      let track = deathTrack.current.get(key);
-      if (!track) {
-        track = { prevDeaths: enemy.live.deaths, deathTime: -1000, level: enemy.live.level, deathLevel: 1 };
-        deathTrack.current.set(key, track);
-      }
-      if (enemy.live.deaths > track.prevDeaths) {
-        track.deathTime = gameTime;
-        track.deathLevel = enemy.live.level;
-      }
-      track.prevDeaths = enemy.live.deaths;
-      track.level = enemy.live.level;
-
-      const respawn = predictRespawn(track.deathLevel, track.deathTime);
-      const remaining = (track.deathTime + respawn) - gameTime;
-      if (remaining > 0 && remaining < respawn + 1) {
-        const posLower = (enemy.position || "").toLowerCase();
-        const posLabel = posLower.startsWith("top") ? "TOP"
-          : (posLower.startsWith("mid") || posLower === "middle") ? "MID"
-          : posLower.startsWith("jun") ? "JNG"
-          : (posLower.startsWith("uti") || posLower.startsWith("sup")) ? "SUP"
-          : "BOT";
-        dead.push({ key, pos: posLabel, champId: enemy.champion_id, remaining: Math.ceil(remaining) });
-      }
-    }
-    setDeadEnemies(dead);
   }, [state]);
 
   // Objective spawn TTS — fire once per cycle when ETA crosses 30s.
@@ -6802,20 +6512,6 @@ function OverlayApp() {
           </div>
         ))}
       </div>
-
-      {/* Dead enemies with respawn countdown */}
-      {deadEnemies.length > 0 && (
-        <div className="ov-dead">
-          {deadEnemies.map(d => (
-            <span key={`dead_${d.key}`} className="ov-dead-tag">
-              <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="11" r="7" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M9 21h6M10 11h.01M14 11h.01" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>
-              <span className="ov-dead-pos">{d.pos}</span>
-              <span className="ov-dead-label">dead</span>
-              <span className="ov-dead-dur">{d.remaining}s</span>
-            </span>
-          ))}
-        </div>
-      )}
 
       {/* Tactical line + objectives. The overlay is click-through, so
           everything has to read without hovering: no titles. */}

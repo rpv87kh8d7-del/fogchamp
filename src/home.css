@@ -45,6 +45,15 @@
 .home-pick-slim { flex: 1 1 180px; display: flex; align-items: center; gap: 12px; min-width: 0; }
 .home-pick-slim .champ-icon { border-radius: 10px; }
 
+/* Below your rank's average: numbers, with the tips on a click. */
+.home-gaps { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 36px; padding-top: 16px; padding-bottom: 16px; }
+.home-gaps-head { flex: 0 1 190px; }
+.home-gaps > p { margin: 0; }
+.home-gap { flex: 1 1 150px; min-width: 0; }
+.home-gap-values { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.home-gap-values strong { font-size: 17px; color: var(--text-primary); }
+.home-gap p { margin: 6px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
+
 .home-habit { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; background: var(--surface-3); }
 .home-habit-count { font-size: 40px; line-height: 1; font-weight: 700; letter-spacing: -.03em; color: #f58a99; font-variant-numeric: tabular-nums; }
 .home-habit-count span { font-size: 18px; font-weight: 600; letter-spacing: 0; color: #a9b3c0; }
@@ -62,12 +71,15 @@
 .home-game { display: flex; align-items: center; gap: 16px; border-top: 1px solid var(--border); }
 .home-game-open {
   flex: 1; min-width: 0; display: grid; align-items: center; gap: 4px 16px; padding: 10px 0; text-align: left;
-  grid-template-columns: 40px minmax(120px, 2.2fr) minmax(44px, .7fr) minmax(84px, 1fr) minmax(76px, 1fr) minmax(88px, 1fr);
+  grid-template-columns: 40px minmax(120px, 1.7fr) minmax(76px, 1.4fr) minmax(44px, .6fr) minmax(84px, 1fr) minmax(76px, 1fr) minmax(88px, 1fr);
   border: none; background: none; color: var(--text-primary); cursor: pointer; font: 400 14px Inter, -apple-system, sans-serif;
 }
 .home-game-open:disabled { cursor: default; }
 .home-game-open:not(:disabled):hover .home-strong { color: var(--accent-gold-text); }
 .home-game-name { display: flex; flex-direction: column; min-width: 0; }
+.home-game-vs { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; font-size: 13px; color: var(--text-secondary); }
+.home-game-vs img { flex: none; border-radius: 6px; }
+.home-game-vs span { overflow: hidden; text-overflow: ellipsis; color: var(--text-primary); }
 .home-game-result { font-weight: 700; }
 .home-game-result.is-win { color: var(--positive); }
 .home-game-result.is-loss { color: #f58a99; }
@@ -79,7 +91,8 @@
 span.home-game-review { text-align: center; }
 .home-game-review svg { color: var(--accent-gold-text); }
 @media (max-width: 860px) {
-  .home-game-open { grid-template-columns: 40px minmax(110px, 2fr) 44px minmax(80px, 1fr); }
+  .home-game-open { grid-template-columns: 40px minmax(110px, 2fr) 54px 44px minmax(80px, 1fr); }
+  .home-game-vs span { display: none; }
   .home-game-place, .home-game-goal { display: none; }
 }
 
@@ -90,7 +103,7 @@ span.home-game-review { text-align: center; }
 }
 .q-btn:disabled { opacity: .6; cursor: default; }
 
-/* Home / Games / Progress, in the title bar. */
+/* Home / Games, in the title bar. */
 .home-tabs { margin-left: 18px; }
 @media (max-width: 1060px) { .header:has(.home-tabs) .header-phase { display: none; } }
 .home-week { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }

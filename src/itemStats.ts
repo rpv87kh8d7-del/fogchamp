@@ -8,7 +8,7 @@
 //
 // Values were validated against stats measured directly from the game engine
 // (Match-V5 per-minute `championStats` deltas around item purchases) for 85
-// items; see scripts/validate-item-stats.mjs.
+// items.
 
 export interface ItemStats {
   abilityPower: number;

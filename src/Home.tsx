@@ -1,6 +1,6 @@
 // The home screen between games: one goal, your LP, what to play, the mistake that
-// keeps coming back, and the last few games. Everything else has moved to the
-// Games and Progress pages.
+// keeps coming back, the last few games, and what is below your rank's average.
+// All champions and the tips open on a click; the full history is on Games.
 //
 // App.tsx imports this file and this file imports from App.tsx: fine as long
 // as nothing from there is used while the module loads.
@@ -10,7 +10,7 @@ import {
   ChampionIcon, ChampionNameLabel, GoalEditor, GOAL_METRICS, GOAL_QUEUES, absoluteLp, analyzeChampionPool,
   formatGoalValue, isPractice, ordinal, queueLabel, roleName, suggestGoalTarget, timeAgo,
   type GameGoal, type GoalMetric, type GoalOutcome, type LpEntry, type MatchHistoryEntry,
-  LpLine, lpDay, lpDiff, lpRankLabel,
+  ChampionPool, LpLine, RankGaps, lpDay, lpDiff, lpRankLabel,
 } from "./App";
 import type { Tier } from "./benchmarks";
 import { useGameFacts } from "./gameFacts";
@@ -90,6 +90,7 @@ function NextGoal({ goal, outcomes, history, tracked, tier, editing, onEditing }
     return history.map(m => goalValue(goal.metric, m, outcomes, tracked)).filter((v): v is number => v !== null).slice(0, BARS).reverse();
   }, [goal, history, outcomes, tracked]);
   const met = goal ? values.filter(v => meets(goal, v)).length : 0;
+  const average = values.reduce((sum, v) => sum + v, 0) / (values.length || 1);
   const open = editing || !goal;
   return (
     <section className="home-card home-goal" aria-label="Goal for your next game">
@@ -99,7 +100,7 @@ function NextGoal({ goal, outcomes, history, tracked, tier, editing, onEditing }
           <h1>{goal ? goalTitle(goal) : "Pick one thing to work on"}</h1>
           <p>{!goal ? "Each ranked or normal game is checked against it."
             : values.length === 0 ? "Your next game is the first one checked against it."
-            : `You managed it in ${met} of your last ${values.length} ${values.length === 1 ? "game" : "games"}.`}</p>
+            : `You managed it in ${met} of your last ${values.length} ${values.length === 1 ? "game" : "games"}${values.length > 1 ? `. Your average is ${GOAL_METRICS[goal.metric].percent ? formatGoalValue(goal.metric, average) : average.toFixed(Math.max(1, GOAL_METRICS[goal.metric].decimals))}` : ""}.`}</p>
         </div>
         {goal && !editing && <button type="button" className="q-btn q-btn-secondary" onClick={() => onEditing(true)}>Change goal</button>}
       </div>
@@ -112,7 +113,7 @@ function NextGoal({ goal, outcomes, history, tracked, tier, editing, onEditing }
 }
 
 /** `row`: one slim row, when the LP graph has the place beside the goal. */
-function PlayThese({ history, row }: { history: MatchHistoryEntry[]; row: boolean }) {
+function PlayThese({ history, row, onAll }: { history: MatchHistoryEntry[]; row: boolean; onAll?: () => void }) {
   // Without enough games on a champion to judge it, these are only listed.
   const [judged, picks] = useMemo(() => {
     const pool = analyzeChampionPool(history)[0];
@@ -133,6 +134,7 @@ function PlayThese({ history, row }: { history: MatchHistoryEntry[]; row: boolea
     return [false, [...by.values()].sort((a, b) => b.games - a.games).slice(0, 3)] as const;
   }, [history]);
   if (picks.length === 0) return null;
+  const all = onAll && <button type="button" className="home-link" onClick={onAll}>All champions</button>;
   if (row) return (
     <section className="home-card home-picks-row">
       <h2>{judged ? "Play one of these" : "Your most played"}</h2>
@@ -146,6 +148,7 @@ function PlayThese({ history, row }: { history: MatchHistoryEntry[]; row: boolea
           </div>
         </div>
       ))}
+      {all}
     </section>
   );
   return (
@@ -165,6 +168,7 @@ function PlayThese({ history, row }: { history: MatchHistoryEntry[]; row: boolea
           </div>
         </div>
       ))}
+      {all}
     </section>
   );
 }
@@ -251,6 +255,7 @@ function RecentGames({ offline, ownTier, history, goal, outcomes, tracked, recor
       {games.map(m => {
         const rec = recordingFor(m.game_id);
         const items = rec ? reviewItems(rec) : [];
+        const opponent = facts(m.game_id)?.opponent;
         const value = goal ? goalValue(goal.metric, m, outcomes, tracked) : null;
         const met = goal && value !== null ? meets(goal, value) : null;
         const open = () => invoke("view_match_details", { gameId: m.game_id }).catch(() => {});
@@ -262,6 +267,9 @@ function RecentGames({ offline, ownTier, history, goal, outcomes, tracked, recor
               <span className="home-game-name">
                 <span className="home-strong"><ChampionNameLabel championId={m.champion_id} fallback="..." /></span>
                 <span className="home-sub">{queueLabel(m.queue_id, m.game_mode)}, {timeAgo(m.timestamp)}</span>
+              </span>
+              <span className="home-game-vs">
+                {!!opponent && <>vs <ChampionIcon championId={opponent} size={28} /><span><ChampionNameLabel championId={opponent} fallback="" /></span></>}
               </span>
               <span className={`home-game-result ${m.win ? "is-win" : "is-loss"}`}>{m.win ? "Win" : "Loss"}</span>
               <span className="home-game-kda">{m.kills} / {m.deaths} / {m.assists}</span>
@@ -294,18 +302,23 @@ export function Home({ offline, history, lp, goal, outcomes, tracked, tier, ownT
   onReview: (title: string, items: ReviewItem[], show?: ReviewShow) => void; onWatch: (rec: Recording) => void; onAll: () => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const [allChampions, setAllChampions] = useState(false);
   const ranked = lp.length > 0;
   const sorted = useMemo(() => [...history].sort((a, b) => b.timestamp - a.timestamp), [history]);
+  const hasPool = useMemo(() => analyzeChampionPool(sorted).length > 0, [sorted]);
+  const onAllChampions = hasPool && !allChampions ? () => setAllChampions(true) : undefined;
   return (
     <div className="home">
       <div className="home-top">
         <NextGoal goal={goal} outcomes={outcomes} history={sorted} tracked={tracked} tier={tier} editing={editing} onEditing={setEditing} />
-        {ranked ? <LpCard history={lp} /> : <PlayThese history={sorted} row={false} />}
+        {ranked ? <LpCard history={lp} /> : <PlayThese history={sorted} row={false} onAll={onAllChampions} />}
       </div>
-      {ranked && <PlayThese history={sorted} row />}
+      {allChampions && hasPool ? <ChampionPool history={sorted} onClose={() => setAllChampions(false)} />
+        : ranked && <PlayThese history={sorted} row onAll={onAllChampions} />}
       <HabitCard tracked={tracked} recordings={recordings} goal={goal} outcomes={outcomes} history={sorted} tier={tier} onReview={onReview} />
       <RecentGames offline={offline} ownTier={ownTier} history={sorted} goal={goal} outcomes={outcomes} tracked={tracked} recordingFor={recordingFor}
         onReview={onReview} onWatch={onWatch} onAll={onAll} />
+      <RankGaps history={sorted} tier={tier} />
     </div>
   );
 }
