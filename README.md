@@ -16,7 +16,7 @@ The player and the games in the pictures are invented.
 
 ## Changes in this fork
 
-Current version: **0.29.16**. The largest changes come first; see [Version history](#version-history) for what came when.
+Current version: **0.29.17**. The largest changes come first; see [Version history](#version-history) for what came when.
 
 ### New features
 
@@ -59,6 +59,7 @@ Current version: **0.29.16**. The largest changes come first; see [Version histo
 
 | Version | Changes |
 |---|---|
+| **0.29.17** | Updated libraries, with every known security hole in them closed. Nothing looks or works differently |
 | **0.29.16** | Settings in a window of their own, in sections: General, Overlay, Recording and, on a Mac, macOS access |
 | **0.29.15** | New LP graph: one clean line in the colour of your rank, with a line for your next promotion; point at it to see each game, or show the last 24 hours, week or month. Item tooltips show the price, one stat per line with the game's icon, and each passive or active under its name. Today's games are now on Home, and the comparison with your rank shows every number, one role at a time. The Games page is called Match history, and its opponents, items and places load much faster |
 | **0.29.14** | The Progress page is gone: all your champions and the comparison with your rank's average are on Home. Recent games show who you played against (the enemy jungler when you jungle). Removed the respawn countdown on the TAB overlay and the ward tips in champion select |
