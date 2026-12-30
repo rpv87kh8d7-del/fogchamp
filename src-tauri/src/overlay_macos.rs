@@ -8,7 +8,10 @@
 //! that to the app's signature: with one that changes, the switch may look on in
 //! System Settings while the app has no access.
 
+use crate::overlay_place::Rect;
 use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior, NSWindowOcclusionState};
+use objc2_core_foundation::{CFDictionary, CFString, CGRect};
+use objc2_core_graphics::{kCGWindowBounds, CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption};
 use std::sync::atomic::{AtomicU8, Ordering};
 use tauri::{ActivationPolicy, AppHandle, Manager};
 
@@ -73,6 +76,32 @@ pub fn set_visible(app: &AppHandle, visible: bool) {
             w.orderOut(None);
         }
     });
+}
+
+/// Where the window server draws the window, from the top left of the main
+/// display. AppKit can be behind: an app is not told when a game in fullscreen
+/// changes the display. None while it is hidden. Main thread only.
+pub fn drawn_at(window: &tauri::WebviewWindow) -> Option<Rect> {
+    let ptr = window.ns_window().ok().filter(|p| !p.is_null())?;
+    // Safety: Tauri's own window, alive as long as `window` is.
+    let w = unsafe { &*(ptr as *const NSWindow) };
+    if !w.isVisible() {
+        return None;
+    }
+    let id = u32::try_from(w.windowNumber()).ok()?;
+    let list = CGWindowListCopyWindowInfo(CGWindowListOption::OptionIncludingWindow, id)?;
+    if list.count() < 1 {
+        return None;
+    }
+    let mut r = CGRect::default();
+    // Safety: a list of dictionaries, each with its bounds as a dictionary
+    // (CGWindow.h); both live as long as `list`.
+    let read = unsafe {
+        let info = list.value_at_index(0).cast::<CFDictionary>().as_ref()?;
+        let bounds = info.value((kCGWindowBounds as *const CFString).cast()).cast::<CFDictionary>().as_ref()?;
+        CGRectMakeWithDictionaryRepresentation(Some(bounds), &mut r)
+    };
+    read.then_some(Rect { x: r.origin.x, y: r.origin.y, w: r.size.width, h: r.size.height })
 }
 
 /// Hides the mouse until it moves.

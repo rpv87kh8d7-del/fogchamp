@@ -18,7 +18,7 @@ The player and the games in the pictures are invented; the video shows one of Ri
 
 ## Changes in this fork
 
-Current version: **0.29.19**. The largest changes come first; see [Version history](#version-history) for what came when.
+Current version: **0.29.20**. The largest changes come first; see [Version history](#version-history) for what came when.
 
 ### New features
 
@@ -61,6 +61,7 @@ Current version: **0.29.19**. The largest changes come first; see [Version histo
 
 | Version | Changes |
 |---|---|
+| **0.29.20** | The small stats box stays whole and in its place: it is checked against the screen four times a second, also when the game changes the resolution, and is never wider than the screen |
 | **0.29.19** | Lighter in the background and at the start: League is also found through Riot's list of installed games, TAB is only watched during a game, item texts are saved for a day, and the font is part of the app |
 | **0.29.18** | Item tooltips say how much: damage, healing, cooldowns and durations of passives and actives, from the game's own files |
 | **0.29.17** | Updated libraries, with every known security hole in them closed. Nothing looks or works differently |

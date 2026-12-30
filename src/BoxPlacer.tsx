@@ -10,9 +10,11 @@ export type Spot = [number, number];
 /** Bottom right, above the teammates' icons at League's own sizes. */
 export const TEAM_SPOT: Spot = [1, 0.65];
 
-/** As in `place_overlay` and the overlay's own sizing: the window keeps this
- *  far from the edges. */
+/** As MARGIN in overlay_place.rs: the window keeps this far from the edges. */
 const MARGIN = 10;
+
+/** The largest scale at which a box this wide fits on the screen. */
+export const boxRoom = (width: number) => Math.floor((screen.width - 2 * MARGIN) / width * 100) / 100;
 
 const SAMPLES: Record<string, [string, string]> = {
   cs_min: ["7.2", "CS/min"], gold_min: ["412", "gold/min"], cs: ["164", "CS"], kda: ["5/2/7", "KDA"],
@@ -24,7 +26,7 @@ const clamp = (v: number) => Math.min(1, Math.max(0, v));
 /** A moment well into the game, when the HUD is complete. */
 const moment = (r: Recording) => (r.offset_secs ?? 0) + Math.min(600, r.duration_secs / 2);
 
-export function BoxPlacer({ stats, scale, start, recordings, onSave, onClose }: {
+export function BoxPlacer({ stats, scale: wanted, start, recordings, onSave, onClose }: {
   stats: string[]; scale: number; start: Spot; recordings: Recording[]; onSave: (spot: Spot) => void; onClose: () => void;
 }) {
   const [spot, setSpot] = useState(start);
@@ -32,18 +34,20 @@ export function BoxPlacer({ stats, scale, start, recordings, onSave, onClose }: 
   const picture = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   // The picture's size over the screen's, and the box' own size.
-  const [size, setSize] = useState({ k: 0, w: 0, h: 0 });
+  const [size, setSize] = useState({ k: 0, w: 0, h: 0, scale: wanted });
   useLayoutEffect(() => {
     const measure = () => {
       if (!picture.current || !box.current) return;
-      setSize({ k: picture.current.clientWidth / screen.width, w: box.current.offsetWidth * scale, h: box.current.offsetHeight * scale });
+      const { offsetWidth: w, offsetHeight: h } = box.current;
+      const scale = Math.min(wanted, boxRoom(w));
+      setSize({ k: picture.current.clientWidth / screen.width, w: w * scale, h: h * scale, scale });
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(picture.current!);
     ro.observe(box.current!);
     return () => ro.disconnect();
-  }, [scale]);
+  }, [wanted]);
   const room = { x: Math.max(1, screen.width - size.w - 2 * MARGIN), y: Math.max(1, screen.height - size.h - 2 * MARGIN) };
   const move = (dx: number, dy: number) => setSpot(([x, y]) => [clamp(x + dx / room.x), clamp(y + dy / room.y)]);
 
@@ -85,7 +89,7 @@ export function BoxPlacer({ stats, scale, start, recordings, onSave, onClose }: 
               onLoadedMetadata={(e) => { e.currentTarget.currentTime = moment(rec); }} />
           )}
           <div className="placer-box ov-card ov-mini" ref={box}
-            style={{ transform: `translate(${(MARGIN + spot[0] * room.x) * size.k}px, ${(MARGIN + spot[1] * room.y) * size.k}px) scale(${scale * size.k})`, visibility: size.k ? undefined : "hidden" }}
+            style={{ transform: `translate(${(MARGIN + spot[0] * room.x) * size.k}px, ${(MARGIN + spot[1] * room.y) * size.k}px) scale(${size.scale * size.k})`, visibility: size.k ? undefined : "hidden" }}
             onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
             onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) move(e.movementX / size.k, e.movementY / size.k); }}>
             {stats.map(k => SAMPLES[k] && <span key={k}><b>{SAMPLES[k][0]}</b> {SAMPLES[k][1]}</span>)}

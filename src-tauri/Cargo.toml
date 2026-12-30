@@ -1,6 +1,6 @@
 [package]
 name = "fogchamp"
-version = "0.29.19"
+version = "0.29.20"
 description = "Auto-configure optimal League of Legends builds"
 authors = ["you"]
 edition = "2021"
@@ -62,3 +62,5 @@ avassetwriter = "0.13"
 libc = "0.2"
 # Same as Tauri's own, so it is compiled once.
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSCursor", "NSResponder", "NSWindow"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFCGTypes", "CFDictionary", "CFString"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGGeometry", "CGWindow"] }

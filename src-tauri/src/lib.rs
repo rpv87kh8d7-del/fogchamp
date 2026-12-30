@@ -10,6 +10,7 @@ mod migrate;
 mod mistakes;
 mod models;
 mod opgg;
+mod overlay_place;
 mod recorder;
 mod start_ranks;
 mod tts;
@@ -2317,47 +2318,60 @@ async fn write_pool_item_sets(
 /// Overlay width in logical pixels (matches `.overlay` in App.css).
 const OVERLAY_WIDTH: f64 = 340.0;
 
-/// The size last asked for, in logical pixels. macOS resizes a moment later, so
-/// reading it back gives the old one: a box that grew ended up partly off the
-/// right edge.
-static OVERLAY_SIZE: std::sync::Mutex<Option<(f64, f64)>> = std::sync::Mutex::new(None);
+/// The size last asked for by the small box and by the whole overlay, in logical
+/// pixels. macOS resizes a moment later, so reading it back gives the old one.
+static OVERLAY_SIZES: std::sync::Mutex<[Option<(f64, f64)>; 2]> = std::sync::Mutex::new([None, None]);
 
-/// Where a window of `size` goes on a `screen`, both in physical pixels.
-/// "custom" is `spot`.
-fn overlay_corner(position: &str, spot: [f64; 2], screen: (i32, i32), size: (i32, i32), margin: i32) -> (i32, i32) {
-    let ((sw, sh), (ow, oh)) = (screen, size);
-    let (x, y) = match position {
-        "top-right" => (sw - ow - margin, margin),
-        "bottom-left" => (margin, sh - oh - margin),
-        "bottom-right" => (sw - ow - margin, sh - oh - margin),
-        // The same sum as in BoxPlacer.tsx.
-        "custom" => (
-            margin + (f64::from((sw - ow - 2 * margin).max(0)) * spot[0]) as i32,
-            margin + (f64::from((sh - oh - 2 * margin).max(0)) * spot[1]) as i32,
-        ),
-        "center" => (sw / 2 - ow / 2, sh / 2 - oh / 2),
-        _ => (margin, margin),
-    };
-    (x.max(0), y.max(0))
+/// What `keep_overlay` remembers between two looks.
+struct OverlayKeeper {
+    keeper: overlay_place::Keeper,
+    asked: Option<std::time::Instant>,
+    screen: Option<overlay_place::Rect>,
 }
 
-fn place_overlay(window: &tauri::WebviewWindow, position: &str, spot: [f64; 2]) -> Result<(), String> {
-    // No current monitor: the window is off every screen.
-    let monitor = window.current_monitor().ok().flatten()
-        .or_else(|| window.primary_monitor().ok().flatten())
-        .ok_or("No monitor found")?;
-    let scale = window.scale_factor().unwrap_or(1.0);
-    let asked = *OVERLAY_SIZE.lock().unwrap_or_else(|e| e.into_inner());
-    let size = match asked {
-        Some((w, h)) => ((w * scale).ceil() as i32, (h * scale).ceil() as i32),
-        None => window.outer_size().map(|s| (s.width as i32, s.height as i32))
-            .map_err(|e| format!("Failed to get overlay size: {}", e))?,
+static OVERLAY_KEEPER: std::sync::Mutex<OverlayKeeper> =
+    std::sync::Mutex::new(OverlayKeeper { keeper: overlay_place::Keeper::new(), asked: None, screen: None });
+
+/// Puts the overlay window where it belongs on the screen as it is now, if it is
+/// not there already. Runs on the main thread, so one look is never mixed with
+/// another and what it reads belongs together.
+fn keep_overlay(window: &tauri::WebviewWindow, full: bool, position: &str, spot: [f64; 2]) {
+    use overlay_place::Rect;
+    // The main display, where the window starts and League opens. Not the one the
+    // window is on: a box past the edge would count as being on the next one.
+    let monitor = window.primary_monitor().ok().flatten().or_else(|| window.current_monitor().ok().flatten());
+    let (Some(monitor), Ok(scale), Ok(at), Ok(size)) =
+        (monitor, window.scale_factor(), window.outer_position(), window.inner_size()) else { return };
+    let rect = |x: i32, y: i32, w: u32, h: u32, by: f64| Rect {
+        x: f64::from(x) / by, y: f64::from(y) / by, w: f64::from(w) / by, h: f64::from(h) / by,
     };
-    let screen = (monitor.size().width as i32, monitor.size().height as i32);
-    let (x, y) = overlay_corner(position, spot, screen, size, (10.0 * scale) as i32);
-    let origin = monitor.position();
-    window.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(origin.x + x, origin.y + y)))
-        .map_err(|e| format!("Failed to set position: {}", e))
+    let screen = rect(monitor.position().x, monitor.position().y, monitor.size().width, monitor.size().height, monitor.scale_factor());
+    let now = rect(at.x, at.y, size.width, size.height, scale);
+    let wants = OVERLAY_SIZES.lock().unwrap_or_else(|e| e.into_inner())[usize::from(full)].unwrap_or((now.w, now.h));
+    let target = overlay_place::target(position, spot, screen, wants);
+    #[cfg(target_os = "macos")]
+    let real = overlay_macos::drawn_at(window);
+    #[cfg(not(target_os = "macos"))]
+    let real = None;
+
+    let mut k = OVERLAY_KEEPER.lock().unwrap_or_else(|e| e.into_inner());
+    let settled = k.asked.is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(200));
+    let ask = k.keeper.next(target, now, real, settled);
+    let new_screen = k.screen.replace(screen) != Some(screen);
+    if new_screen || (ask.is_some() && settled && (2..=4).contains(&k.keeper.tries())) {
+        log::info!("Overlay place: screen {screen:?}, scale {scale}, wanted {target:?}, window {now:?}, drawn {real:?}, asked {ask:?}");
+    }
+    let Some(r) = ask else { return };
+    k.asked = Some(std::time::Instant::now());
+    drop(k);
+    if (r.w - now.w).abs() > 0.5 || (r.h - now.h).abs() > 0.5 {
+        if let Err(e) = window.set_size(tauri::LogicalSize::new(r.w, r.h)) {
+            log::warn!("Failed to resize the overlay: {e}");
+        }
+    }
+    if let Err(e) = window.set_position(tauri::LogicalPosition::new(r.x, r.y)) {
+        log::warn!("Failed to place the overlay: {e}");
+    }
 }
 
 #[tauri::command]
@@ -2392,31 +2406,28 @@ fn overlay_spot<'a>(full: bool, overlay: &'a str, mini: &'a str) -> &'a str {
 fn move_overlay(app_handle: &tauri::AppHandle, s: &AppState) -> Result<(), String> {
     let Some(window) = app_handle.get_webview_window("overlay") else { return Ok(()) };
     let full = OVERLAY_FULL.load(std::sync::atomic::Ordering::Relaxed);
-    place_overlay(&window, overlay_spot(full, &s.overlay_position, &s.mini_position), s.mini_spot)
+    let position = overlay_spot(full, &s.overlay_position, &s.mini_position).to_string();
+    let spot = s.mini_spot;
+    app_handle.run_on_main_thread(move || keep_overlay(&window, full, &position, spot))
+        .map_err(|e| format!("Failed to place the overlay: {}", e))
 }
 
-/// Called by the overlay with the height of its content, so the window fits
-/// it: nothing is cut off at the bottom, and no empty window hangs below.
+/// Called by the overlay with the size of its content, so the window fits it:
+/// nothing is cut off, and no empty window hangs below. `full` is which of the
+/// two was measured, since the window may already be on its way to the other.
 #[tauri::command]
 async fn fit_overlay(
     height: f64,
     width: Option<f64>,
+    full: bool,
     state: tauri::State<'_, SharedState>,
     app_handle: tauri::AppHandle,
 ) -> Result<(), String> {
-    let Some(window) = app_handle.get_webview_window("overlay") else { return Ok(()) };
-    let scale = window.scale_factor().unwrap_or(1.0);
-    let (max_w, max_h) = window.current_monitor().ok().flatten()
-        .map(|m| (m.size().width as f64 / scale - 20.0, m.size().height as f64 / scale - 20.0))
-        .unwrap_or((720.0, 1040.0));
-    let h = height.clamp(24.0, max_h.max(120.0)).ceil();
-    let w = width.unwrap_or(OVERLAY_WIDTH).clamp(80.0, max_w.max(720.0)).ceil();
-    let before = OVERLAY_SIZE.lock().unwrap_or_else(|e| e.into_inner()).replace((w, h));
-    if before != Some((w, h)) {
-        window.set_size(tauri::Size::Logical(tauri::LogicalSize::new(w, h)))
-            .map_err(|e| format!("Failed to resize overlay: {}", e))?;
+    let size = (width.unwrap_or(OVERLAY_WIDTH), height);
+    if !(size.0.is_finite() && size.1.is_finite() && size.0 >= 1.0 && size.1 >= 1.0) {
+        return Ok(()); // nothing to show yet
     }
-    // Also at the same size: the box and the overlay have their own places.
+    OVERLAY_SIZES.lock().unwrap_or_else(|e| e.into_inner())[usize::from(full)] = Some(size);
     let s = state.lock().await;
     move_overlay(&app_handle, &s)
 }
@@ -2500,6 +2511,7 @@ async fn overlay_loop(state: SharedState, app_handle: tauri::AppHandle) {
     // What is on screen: nothing, or the overlay in full or not.
     let mut shown: Option<bool> = None;
     let mut told = std::time::Instant::now();
+    let mut placed = std::time::Instant::now();
     let mut front = true;
     let mut front_checked: Option<std::time::Instant> = None;
     let front_every = std::time::Duration::from_millis(if cfg!(target_os = "macos") { 2000 } else { 250 });
@@ -2565,6 +2577,13 @@ async fn overlay_loop(state: SharedState, app_handle: tauri::AppHandle) {
                 OVERLAY_FULL.store(full, std::sync::atomic::Ordering::Relaxed);
                 let _ = app_handle.emit("overlay-full", full);
             }
+        }
+        // The screen can change under it (League's fullscreen does that) and a
+        // resize can be lost, so it is put right all the time it is up.
+        if want.is_some() && (shown.is_none() || placed.elapsed() >= std::time::Duration::from_millis(250)) {
+            placed = std::time::Instant::now();
+            let s = state.lock().await;
+            let _ = move_overlay(&app_handle, &s);
         }
         if want.is_some() != shown.is_some() {
             show_overlay(&app_handle, want.is_some());
@@ -2866,22 +2885,6 @@ mod habit_tests {
         assert_eq!(overlay_spot(false, "top-right", "bottom-left"), "bottom-left");
         assert_eq!(overlay_spot(true, "top-right", "bottom-left"), "top-right");
         assert_eq!(overlay_spot(false, "off", "same"), "top-left");
-    }
-
-    #[test]
-    fn the_overlay_stays_on_the_screen() {
-        let screen = (3024, 1964);
-        for size in [(400, 90), (1100, 90), (1500, 1900)] {
-            for p in config::OVERLAY_POSITIONS.iter().chain(&["custom"]) {
-                for spot in [[0.0, 0.0], [1.0, 0.65], [1.0, 1.0]] {
-                    let (x, y) = overlay_corner(p, spot, screen, size, 20);
-                    assert!(x >= 0 && y >= 0 && x + size.0 <= screen.0 && y + size.1 <= screen.1, "{p} {size:?} {spot:?}: {x},{y}");
-                }
-            }
-        }
-        // A box that grows keeps its right edge.
-        let right = |w| overlay_corner("custom", [1.0, 0.5], screen, (w, 90), 20).0 + w;
-        assert_eq!(right(400), right(1100));
     }
 }
 

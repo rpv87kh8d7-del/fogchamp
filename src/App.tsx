@@ -9,7 +9,7 @@ import { Segmented, Select, SectionLabel, Badge, CheckIcon, WarnIcon } from "./u
 import { Home, weekLp } from "./Home";
 import { matchPrompt } from "./matchPrompt";
 import { useGameFacts, type GameFacts } from "./gameFacts";
-import { BoxPlacer, type Spot } from "./BoxPlacer";
+import { BoxPlacer, boxRoom, type Spot } from "./BoxPlacer";
 import { settleTeam } from "./roles";
 import { overlayLayout, OVERLAY_COLUMN, OVERLAY_GAP, type OverlayLayout } from "./overlayLayout";
 import { isApex, lpChange, type LpChange } from "./lp";
@@ -5865,7 +5865,7 @@ function OverlayApp() {
     invoke<AppState>("get_state").then(setState).catch(() => {});
     const unlistenState = listenState(setState, () => { last = Date.now(); });
     ensureVersion().then(() => { loadChampionData(); loadItemData(); });
-    const unlistenFull = getCurrentWebviewWindow().listen<boolean>("overlay-full", (e) => setFull(e.payload));
+    const unlistenFull = getCurrentWebviewWindow().listen<boolean>("overlay-full", (e) => { setFull(e.payload); measure.current(true); });
     return () => { clearInterval(poll); unlistenState(); unlistenFull.then(fn => fn()); };
   }, []);
   // All of it while TAB is held, else only CS and gold per minute.
@@ -5918,29 +5918,47 @@ function OverlayApp() {
     next.scale = Math.max(next.scale, 0.6); // readable, whatever the screen says
     if (next.scale !== layout.scale || next.columns !== layout.columns || next.height !== layout.height) setLayout(next);
   });
-  const ovScale = full ? layout.scale : Math.min(2.5, Math.max(0.75, state?.mini_scale ?? 1));
+  // The small box at the size asked for, or as wide as the screen has room for.
+  const [miniRoom, setMiniRoom] = useState(Infinity);
+  useLayoutEffect(() => {
+    const el = ovRootRef.current;
+    if (full || !el || !el.offsetWidth) return;
+    const room = boxRoom(el.offsetWidth);
+    if (room !== miniRoom) setMiniRoom(room);
+  });
+  const ovScale = full ? layout.scale : Math.min(miniRoom, 2.5, Math.max(0.75, state?.mini_scale ?? 1));
   const wide = full && layout.columns === 2;
   const ovOpacity = Math.min(1, Math.max(0.3, state?.overlay_opacity ?? 0.9));
-  useEffect(() => {
-    const el = ovRootRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    let last = "";
-    const fit = () => {
+  // Tells the backend how big the content is; it keeps the window that size and
+  // in its place. Measured after every render and each time the backend says
+  // what to show (once a second), not only by a ResizeObserver: those wait for
+  // the next frame, and a hidden window draws none.
+  const measure = useRef<(again?: boolean) => void>(() => {});
+  const measured = useRef("");
+  useLayoutEffect(() => {
+    measure.current = (again) => {
+      const el = ovRootRef.current;
+      if (!el) return;
       // The rect includes the scale transform. + room for the cards' drop
       // shadow below the last card; the small box has none.
       const r = el.getBoundingClientRect();
-      const h = Math.ceil(r.height) + (full ? Math.ceil(28 * ovScale) : 0);
-      const w = Math.ceil(r.width);
-      const key = `${w}x${h}`;
-      if (key === last) return;
-      last = key;
-      invoke("fit_overlay", { height: h, width: w }).catch(() => {});
+      if (r.width < 1 || r.height < 1) return; // no numbers yet
+      const height = Math.ceil(r.height) + (full ? Math.ceil(28 * ovScale) : 0);
+      const width = Math.ceil(r.width);
+      const key = `${full} ${width}x${height}`;
+      if (key === measured.current && !again) return;
+      measured.current = key;
+      invoke("fit_overlay", { height, width, full }).catch(() => {});
     };
-    const ro = new ResizeObserver(fit);
+    measure.current();
+  });
+  useEffect(() => {
+    const el = ovRootRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => measure.current());
     ro.observe(el);
-    fit();
     return () => ro.disconnect();
-  }, [!!state?.live_game, ovScale, full]);
+  }, [!!state?.live_game, full]);
   const ovStyle = { transform: ovScale !== 1 ? `scale(${ovScale})` : undefined, transformOrigin: "top left", ["--ov-alpha" as string]: String(ovOpacity),
     // + 1 px per card for heights that were rounded down.
     ...(wide ? { width: OVERLAY_COLUMN * 2 + OVERLAY_GAP, height: layout.height + 12 } : {}) } as React.CSSProperties;
