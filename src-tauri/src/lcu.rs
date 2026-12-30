@@ -32,57 +32,69 @@ fn stat_i64(stats: &serde_json::Value, keys: &[&str]) -> i64 {
     0
 }
 
-/// Where the Riot Client says League is installed, from its product settings
-/// (`product_install_full_path`). The game is not always where the default
-/// paths below assume: Riot Client 143 refuses to patch an install sitting
-/// directly in /Applications and moves it into a subfolder.
-fn riot_install_path() -> Option<PathBuf> {
-    #[cfg(target_os = "macos")]
-    let metadata = PathBuf::from("/Users/Shared/Riot Games/Metadata");
-    #[cfg(target_os = "windows")]
-    let metadata = PathBuf::from(std::env::var("PROGRAMDATA").unwrap_or_else(|_| "C:\\ProgramData".into()))
-        .join("Riot Games\\Metadata");
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    return None;
-
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
-    {
-        let settings = metadata.join("league_of_legends.live").join("league_of_legends.live.product_settings.yaml");
-        let content = std::fs::read_to_string(settings).ok()?;
-        let value = content.lines()
-            .find_map(|l| l.trim().strip_prefix("product_install_full_path:"))?
-            .trim().trim_matches('"').trim();
-        // The metadata folder is writable by other local users, so only trust
-        // an absolute local path: a UNC/network path would make Windows
-        // authenticate to that host just to read it. Checked on the parsed
-        // path, not the string, so mixed slashes or \\?\UNC\ can't slip by.
-        use std::path::Component;
-        let path = PathBuf::from(value);
-        if !path.is_absolute() || path.components().any(|c| matches!(c, Component::ParentDir)) {
-            return None;
-        }
-        #[cfg(target_os = "windows")]
-        {
-            use std::path::Prefix;
-            match path.components().next() {
-                Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)) => {}
-                _ => return None,
-            }
-        }
-        #[cfg(target_os = "macos")]
-        if value.starts_with("//") {
-            return None;
-        }
-        Some(path)
+/// An install folder named in one of the Riot Client's files. Those can be
+/// written by other users of the computer, so only an absolute local path is
+/// trusted: a UNC/network path would make Windows authenticate to that host just
+/// to read it. Checked on the parsed path, not the string, so mixed slashes or
+/// \\?\UNC\ can't slip by.
+fn local_folder(value: &str) -> Option<PathBuf> {
+    use std::path::Component;
+    let path = PathBuf::from(value);
+    if !path.is_absolute() || path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return None;
     }
+    #[cfg(target_os = "windows")]
+    {
+        use std::path::Prefix;
+        match path.components().next() {
+            Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)) => {}
+            _ => return None,
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    if value.starts_with("//") {
+        return None;
+    }
+    Some(path)
+}
+
+/// `product_install_full_path` from League's product settings.
+fn install_in_settings(yaml: &str) -> Option<PathBuf> {
+    let value = yaml.lines()
+        .find_map(|l| l.trim().strip_prefix("product_install_full_path:"))?
+        .trim().trim_matches('"').trim();
+    local_folder(value)
+}
+
+/// Every game folder the Riot Client knows, from RiotClientInstalls.json: the
+/// names under `associated_client`. Other games are among them; they have no
+/// lockfile.
+fn installs_in_list(json: &str) -> Vec<PathBuf> {
+    serde_json::from_str::<serde_json::Value>(json).ok()
+        .and_then(|v| Some(v.get("associated_client")?.as_object()?.keys().filter_map(|k| local_folder(k)).collect()))
+        .unwrap_or_default()
+}
+
+/// Where the Riot Client says League is installed, most reliable first. The game
+/// is not always where the default paths below assume: another drive, or a
+/// subfolder of /Applications, where Riot Client 143 moves it.
+fn riot_installs() -> Vec<PathBuf> {
+    #[cfg(target_os = "windows")]
+    let riot = PathBuf::from(std::env::var("PROGRAMDATA").unwrap_or_else(|_| "C:\\ProgramData".into())).join("Riot Games");
+    #[cfg(not(target_os = "windows"))]
+    let riot = PathBuf::from("/Users/Shared/Riot Games");
+    let read = |p: PathBuf| std::fs::read_to_string(p).unwrap_or_default();
+    let settings = read(riot.join("Metadata").join("league_of_legends.live").join("league_of_legends.live.product_settings.yaml"));
+    let list = read(riot.join("RiotClientInstalls.json"));
+    install_in_settings(&settings).into_iter().chain(installs_in_list(&list)).collect()
 }
 
 /// Try to find and parse the League client lockfile.
 pub fn read_lockfile() -> Option<LcuCredentials> {
     let mut possible_paths: Vec<Option<PathBuf>> = vec![];
 
-    // The install the Riot Client itself points at comes first.
-    if let Some(install) = riot_install_path() {
+    // The installs the Riot Client itself points at come first.
+    for install in riot_installs() {
         #[cfg(target_os = "macos")]
         possible_paths.push(Some(install.join("Contents/LoL/lockfile")));
         #[cfg(target_os = "windows")]
@@ -134,7 +146,22 @@ pub fn read_lockfile() -> Option<LcuCredentials> {
         }
     }
 
-    read_from_process()
+    from_process_now_and_then()
+}
+
+/// Asking the system for its processes starts a program, and while League is
+/// closed `watcher_loop` looks every 3 s: the answer, also "not there", is used
+/// for a while. Only reached when no lockfile was found.
+fn from_process_now_and_then() -> Option<LcuCredentials> {
+    const EVERY: std::time::Duration = std::time::Duration::from_secs(30);
+    static LAST: std::sync::Mutex<Option<(std::time::Instant, Option<LcuCredentials>)>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, answer)) = last.as_ref().filter(|(at, _)| at.elapsed() < EVERY) {
+        return answer.clone();
+    }
+    let answer = read_from_process();
+    *last = Some((std::time::Instant::now(), answer.clone()));
+    answer
 }
 
 fn read_from_process() -> Option<LcuCredentials> {
@@ -160,6 +187,7 @@ fn read_from_process() -> Option<LcuCredentials> {
         // CREATE_NO_WINDOW (0x08000000): suppress the console window wmic would
         // otherwise flash, which steals focus from a fullscreen game. This path
         // is only a lockfile-read fallback, but the focus-theft cost is the same.
+        // Windows 11 no longer has wmic; there this finds nothing.
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let output = std::process::Command::new("wmic")
@@ -181,8 +209,10 @@ fn read_from_process() -> Option<LcuCredentials> {
     None
 }
 
+/// Windows lists each argument in quotes ("--app-port=1234").
 fn extract_arg(line: &str, prefix: &str) -> Option<String> {
     line.split_whitespace()
+        .map(|arg| arg.trim_matches('"'))
         .find(|arg| arg.starts_with(prefix))
         .map(|arg| arg.trim_start_matches(prefix).to_string())
 }
@@ -3409,5 +3439,31 @@ mod key_moment_tests {
     fn recordings_without_marks_still_load() {
         let m: KeyMoment = serde_json::from_value(json!({"time": 1.0, "kind": "kill", "title": "Kill", "detail": "", "ally": true})).unwrap();
         assert_eq!(m.tag, "");
+    }
+}
+
+#[cfg(all(test, not(target_os = "windows")))]
+mod install_tests {
+    use super::*;
+
+    #[test]
+    fn league_is_found_through_both_riot_files() {
+        let yaml = "locale_data:\n    default_locale: \"en_US\"\nproduct_install_full_path: \"/Volumes/Games/League of Legends.app\"\nproduct_install_root: \"/Volumes/Games\"\n";
+        assert_eq!(install_in_settings(yaml), Some(PathBuf::from("/Volumes/Games/League of Legends.app")));
+        assert_eq!(install_in_settings(""), None);
+
+        let json = r#"{"associated_client":{"/Volumes/Games/League of Legends.app/":"/x/RiotClientServices","/a/../b/":"x","//server/share/":"x","relative/":"x"},"rc_live":"/x"}"#;
+        assert_eq!(installs_in_list(json), [PathBuf::from("/Volumes/Games/League of Legends.app/")]);
+        assert!(installs_in_list("not json").is_empty() && installs_in_list("{}").is_empty());
+    }
+
+    #[test]
+    fn arguments_are_read_with_and_without_quotes() {
+        let mac = "/Applications/LeagueClientUx --riotclient-app-port=1 --app-port=50123 --remoting-auth-token=abc-D_1";
+        let win = r#"CommandLine="R:/Riot Games/League of Legends/LeagueClientUx.exe" "--riotclient-app-port=1" "--app-port=50123" "--remoting-auth-token=abc-D_1""#;
+        for line in [mac, win] {
+            assert_eq!(extract_arg(line, "--app-port=").as_deref(), Some("50123"));
+            assert_eq!(extract_arg(line, "--remoting-auth-token=").as_deref(), Some("abc-D_1"));
+        }
     }
 }

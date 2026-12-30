@@ -564,8 +564,8 @@ fn set_item_prices(prices: std::collections::HashMap<i64, f64>) {
 
 /// Item texts with their numbers, for the tooltips.
 #[tauri::command]
-async fn get_item_texts() -> Result<std::collections::HashMap<i64, String>, String> {
-    item_texts::fetch().await
+async fn get_item_texts(patch: String) -> Result<std::collections::HashMap<i64, String>, String> {
+    item_texts::get(data_dir().map(|d| d.join("item_texts.json")), &patch).await
 }
 
 /// How opening a recording went, for the log.
@@ -2503,9 +2503,11 @@ async fn overlay_loop(state: SharedState, app_handle: tauri::AppHandle) {
     let mut front = true;
     let mut front_checked: Option<std::time::Instant> = None;
     let front_every = std::time::Duration::from_millis(if cfg!(target_os = "macos") { 2000 } else { 250 });
+    // Outside a game there is nothing to show and no key to wait for.
+    let mut idle = false;
 
     loop {
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(if idle { 1000 } else { 50 })).await;
 
         // The permission can come and go while the app runs.
         #[cfg(target_os = "macos")]
@@ -2568,6 +2570,7 @@ async fn overlay_loop(state: SharedState, app_handle: tauri::AppHandle) {
             show_overlay(&app_handle, want.is_some());
         }
         shown = want;
+        idle = !on;
 
         // Whether it can really be seen, checked when it has been up long
         // enough to be drawn, until it is or nothing is left to try.

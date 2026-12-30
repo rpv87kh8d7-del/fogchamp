@@ -1,5 +1,6 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+import "./fonts.css";
 
 async function init() {
   const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");

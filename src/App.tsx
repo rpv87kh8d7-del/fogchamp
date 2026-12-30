@@ -1751,7 +1751,7 @@ let itemTextsAsked = false;
 function loadItemTexts() {
   if (itemTexts || itemTextsAsked) return;
   itemTextsAsked = true;
-  invoke<Record<string, string>>("get_item_texts").then(t => { itemTexts = t; }).catch(() => {}).finally(() => { itemTextsAsked = false; });
+  ensureVersion().then(() => invoke<Record<string, string>>("get_item_texts", { patch: DDRAGON_VERSION })).then(t => { itemTexts = t; }).catch(() => {}).finally(() => { itemTextsAsked = false; });
 }
 
 function getItemData(id: number): ItemData | null {
