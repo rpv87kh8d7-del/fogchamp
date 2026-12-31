@@ -908,12 +908,14 @@ pub fn finish(rec: &SharedRecorder, game: GameInfo) -> Option<(RecordingResult, 
     Some((result, !timed_out))
 }
 
+/// Held while a video is rewritten or renamed: the pass at startup, the end of
+/// a game and `relink` can meet.
+static REWRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Makes a finished recording open at once in any player; see
 /// `clip::defragment`. Returns whether the file changed.
 pub fn make_plain(video: &Path) -> bool {
-    // One at a time: the pass at startup and the end of a game can meet.
-    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let _one = REWRITING.lock().unwrap_or_else(|e| e.into_inner());
     let size = std::fs::metadata(video).map(|m| m.len()).unwrap_or(0);
     // The copy needs as much space again until it replaces the original.
     if video.parent().and_then(free_bytes).is_some_and(|free| free < size + 1_000_000_000) {
@@ -992,12 +994,14 @@ pub(crate) fn match_game<'a>(created_at: i64, history: &'a [MatchHistoryEntry], 
         .map(|(e, _)| e)
 }
 
-/// Gives recordings that lost their game info (the app was closed, crashed
-/// or updated before the recording was finished) the game they recorded,
-/// from match history: champion, result, K/D/A and queue, and renames them
-/// to `{game_id}.mp4` so the game's summary finds them. They stay marked
-/// interrupted. Returns how many were linked.
-pub fn relink_interrupted(dir: &Path, history: &[MatchHistoryEntry]) -> usize {
+/// Gives recordings without a game (the app was closed, crashed or updated
+/// before they were finished, or the client never got to its stats screen) the
+/// game they recorded, from match history: champion, result, K/D/A and queue,
+/// and renames them to `{game_id}.mp4` so the game's summary finds them.
+/// Interrupted ones stay marked so. Returns how many were linked.
+pub fn relink(dir: &Path, history: &[MatchHistoryEntry]) -> usize {
+    // Not while one is being rewritten: it would come back under the old name.
+    let _files = REWRITING.lock().unwrap_or_else(|e| e.into_inner());
     let mut taken: Vec<i64> = videos(dir).iter()
         .filter_map(|v| read_meta(v))
         .map(|m| m.game.game_id)
@@ -1006,12 +1010,15 @@ pub fn relink_interrupted(dir: &Path, history: &[MatchHistoryEntry]) -> usize {
     let mut linked = 0;
     for video in videos(dir) {
         let Some(mut meta) = read_meta(&video) else { continue };
-        // Only recordings cut short; a Practice Tool recording has no game id
-        // either, and must not be matched to some other game.
-        if !meta.interrupted || meta.game.game_id > 0 || meta.created_at <= 0 {
+        if meta.game.game_id > 0 || meta.created_at <= 0 {
             continue;
         }
         let Some(e) = match_game(meta.created_at, history, &taken) else { continue };
+        // One that was not cut short may be from the Practice Tool, which has
+        // no game in the history: only the same champion in a real game counts.
+        if !meta.interrupted && (meta.game.champion_id != e.champion_id || e.duration_secs < 300) {
+            continue;
+        }
         meta.game.game_id = e.game_id;
         meta.game.champion_id = e.champion_id;
         meta.game.win = Some(e.win);
@@ -1184,7 +1191,7 @@ pub fn prune(dir: &Path, keep: usize) {
 
 #[cfg(test)]
 mod tests {
-    use super::{EncoderGate, Gate, match_game};
+    use super::{read_meta, relink, write_meta, EncoderGate, GameInfo, Gate, RecordingMeta, match_game};
     use crate::models::MatchHistoryEntry;
 
     fn hist(game_id: i64, created_secs: i64) -> MatchHistoryEntry {
@@ -1205,6 +1212,38 @@ mod tests {
         assert_eq!(match_game(7_070, &history, &[2]).map(|e| e.game_id), None);
         // Nothing near: no guess.
         assert_eq!(match_game(20_000, &history, &[]).map(|e| e.game_id), None);
+    }
+
+    #[test]
+    fn a_finished_recording_without_a_game_finds_it_too() {
+        let dir = std::env::temp_dir().join(format!("fogchamp-relink-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let save = |created_at: i64, champion_id: i64, interrupted: bool| {
+            let video = dir.join(format!("game-{created_at}.mp4"));
+            std::fs::write(&video, b"video").unwrap();
+            let game = GameInfo { champion_id, kills: 1, queue: "Ranked Solo/Duo".into(), ..Default::default() };
+            write_meta(&video, &RecordingMeta { created_at, interrupted, game, ..Default::default() });
+        };
+        // Left from the honor screen: saved whole, with the champion, no game.
+        save(7_070, 131, false);
+        // The Practice Tool with another champion soon after a game was made.
+        save(10_100, 86, false);
+        // Cut short, champion unknown.
+        save(4_050, 0, true);
+        // The same champion, but the game was a remake.
+        save(20_050, 131, false);
+        let remake = MatchHistoryEntry { duration_secs: 200, ..hist(4, 20_000) };
+        let history = vec![remake, hist(3, 10_000), hist(2, 7_000), hist(1, 4_000)];
+        assert_eq!(relink(&dir, &history), 2);
+        let two = read_meta(&dir.join("2.mp4")).unwrap();
+        assert_eq!((two.game.game_id, two.game.win, two.game.kills, two.interrupted), (2, Some(true), 5, false));
+        assert!(read_meta(&dir.join("1.mp4")).unwrap().interrupted);
+        assert!(!dir.join("game-7070.mp4").exists() && !dir.join("game-7070.json").exists());
+        assert!(dir.join("game-10100.mp4").exists() && dir.join("game-20050.mp4").exists());
+        // Nothing left to do the next time.
+        assert_eq!(relink(&dir, &history), 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     const STALL: i64 = 2_500_000; // 0.25 s in 100 ns

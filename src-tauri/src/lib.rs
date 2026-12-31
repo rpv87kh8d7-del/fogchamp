@@ -183,13 +183,20 @@ fn set_match_history(s: &mut AppState, history: Vec<models::MatchHistoryEntry>) 
     orient_build_spells(s);
 }
 
-/// Links interrupted recordings to their games once match history is in
-/// (recorder::relink_interrupted), off the poll loop.
+/// The client's screens after a game: the wait for the numbers (often under a
+/// second), honor, and the stats. Leaving from the honor screen skips the last
+/// one, and the game was then neither shown nor linked to its recording.
+fn after_game(phase: &str) -> bool {
+    matches!(phase, "WaitingForStats" | "PreEndOfGame" | "EndOfGame")
+}
+
+/// Links recordings without a game to theirs once match history is in
+/// (recorder::relink), off the poll loop.
 fn relink_recordings(app: &tauri::AppHandle, history: &[models::MatchHistoryEntry]) {
     let (app, history) = (app.clone(), history.to_vec());
     std::thread::spawn(move || {
         let dir = recorder::recordings_dir(&app);
-        if recorder::relink_interrupted(&dir, &history) > 0 {
+        if recorder::relink(&dir, &history) > 0 {
             let _ = app.emit("recordings-changed", ());
         }
     });
@@ -1007,7 +1014,7 @@ async fn poll_loop(
 
         // Back from the summary holds only while the client stays on its
         // post-game screen; the next game's summary opens as usual.
-        if phase != "WaitingForStats" && phase != "EndOfGame" {
+        if !after_game(&phase) {
             let mut s = state.lock().await;
             if s.post_game_dismissed {
                 s.post_game_dismissed = false;
@@ -1524,7 +1531,7 @@ async fn poll_loop(
                     }
                 }
             }
-        } else if phase == "WaitingForStats" || phase == "EndOfGame" {
+        } else if after_game(&phase) {
             // Nothing below holds the lock while it waits for the client.
             let opening = {
                 let s = state.lock().await;
@@ -2843,6 +2850,20 @@ mod build_retry_tests {
     fn the_wait_doubles_up_to_half_a_minute() {
         let waits: Vec<u64> = (0..6).map(|n| super::build_retry_delay(n).as_secs()).collect();
         assert_eq!(waits, [3, 6, 12, 24, 30, 30]);
+    }
+}
+
+#[cfg(test)]
+mod phase_tests {
+    #[test]
+    fn a_game_can_end_on_the_honor_screen() {
+        // As in a client's log: Reconnect, WaitingForStats 0.1 s, PreEndOfGame 25 s, None.
+        for p in ["WaitingForStats", "PreEndOfGame", "EndOfGame"] {
+            assert!(super::after_game(p), "{p}");
+        }
+        for p in ["None", "Lobby", "ChampSelect", "InProgress", "Reconnect"] {
+            assert!(!super::after_game(p), "{p}");
+        }
     }
 }
 
