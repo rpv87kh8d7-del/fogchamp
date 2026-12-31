@@ -19,12 +19,12 @@ export interface GameFacts {
   items: number[];
 }
 
-/** Bump it when the ranking changes. */
-const KEY = "fogchamp.games.v1";
+/** Bump it when the ranking changes, or who counts as your opponent. */
+const KEY = "fogchamp.games.v2";
 const KEEP = 120;
 /** Keyed by game and rank: the ranking uses the norms of the player's rank. */
 const facts = new Map<string, GameFacts>((() => {
-  try { return JSON.parse(localStorage.getItem(KEY) ?? "[]") as [string, GameFacts][]; } catch { return []; }
+  try { localStorage.removeItem("fogchamp.games.v1"); return JSON.parse(localStorage.getItem(KEY) ?? "[]") as [string, GameFacts][]; } catch { return []; }
 })());
 /** Asked for already, so two lists on screen do not both fetch it. */
 const asked = new Map<string, Promise<void>>();

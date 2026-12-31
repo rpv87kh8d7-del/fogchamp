@@ -849,6 +849,9 @@ pub struct LiveGameState {
     #[serde(default)]
     pub queue_id: i64,
     pub queue_name: String,
+    /// False in ARAM and the like: no lane opponents, no dragon.
+    #[serde(default)]
+    pub has_lanes: bool,
     pub allies: Vec<LiveGamePlayer>,
     pub enemies: Vec<LiveGamePlayer>,
     pub live_data: Option<LiveGameData>,

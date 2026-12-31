@@ -8,10 +8,11 @@ import { useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   ChampionIcon, ChampionNameLabel, GoalEditor, GOAL_METRICS, GOAL_QUEUES, analyzeChampionPool,
-  formatGoalValue, isPractice, ordinal, queueLabel, roleName, suggestGoalTarget, timeAgo,
+  formatGoalValue, isPractice, ordinal, roleName, suggestGoalTarget, timeAgo,
   type GameGoal, type GoalMetric, type GoalOutcome, type LpEntry, type MatchHistoryEntry,
   ChampionPool, RankEmblem, RankGaps, lpDay, lpDiff, lpRankLabel,
 } from "./App";
+import { queueLabel } from "./modes";
 import type { Tier } from "./benchmarks";
 import { useGameFacts } from "./gameFacts";
 import { LpLine } from "./LpLine";

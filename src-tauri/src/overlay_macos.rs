@@ -9,10 +9,10 @@
 //! System Settings while the app has no access.
 
 use crate::overlay_place::Rect;
-use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior, NSWindowOcclusionState};
+use objc2_app_kit::{NSApplication, NSWindow, NSWindowCollectionBehavior, NSWindowOcclusionState};
 use objc2_core_foundation::{CFDictionary, CFString, CGRect};
 use objc2_core_graphics::{kCGWindowBounds, CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use tauri::{ActivationPolicy, AppHandle, Manager};
 
 /// How often `check` found the window covered this game.
@@ -29,29 +29,95 @@ pub fn keyboard_allowed() -> bool {
     unsafe { AXIsProcessTrusted() != 0 }
 }
 
-/// Runs `f` with the overlay's window on the main thread, as AppKit wants.
+/// Runs `f` with one of the app's windows. Main thread only, as AppKit wants.
+fn with_window_now<R>(app: &AppHandle, label: &str, f: impl FnOnce(&NSWindow) -> R) -> Option<R> {
+    let window = app.get_webview_window(label)?;
+    let ptr = window.ns_window().ok().filter(|p| !p.is_null())?;
+    // Safety: Tauri's own window, alive as long as `window` is.
+    Some(f(unsafe { &*(ptr as *const NSWindow) }))
+}
+
+/// Runs `f` with the overlay's window on the main thread.
 fn with_window(app: &AppHandle, f: impl FnOnce(&NSWindow) + Send + 'static) {
-    let Some(window) = app.get_webview_window("overlay") else { return };
+    let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
-        let Ok(ptr) = window.ns_window() else { return };
-        if ptr.is_null() {
-            return;
-        }
-        // Safety: Tauri's own window, alive as long as `window` is.
-        f(unsafe { &*(ptr as *const NSWindow) });
+        with_window_now(&handle, "overlay", f);
     });
 }
 
-/// A game starts or is over.
+/// A game starts or is over. As an accessory the app has no Dock icon, so the
+/// menu bar gets one meanwhile.
+///
+/// macOS hides an app's windows when it turns into an accessory, unless they
+/// say they cannot be hidden: the app looked closed while the overlay and the
+/// recording went on. That holds during the game, and `keep_main` looks after.
 pub fn game(app: &AppHandle, on: bool) {
-    let policy = if on { ActivationPolicy::Accessory } else { ActivationPolicy::Regular };
-    if let Err(e) = app.set_activation_policy(policy) {
-        log::warn!("Overlay: could not change the activation policy: {e}");
-    }
-    if on {
-        COVERED.store(0, Ordering::Relaxed);
-        with_window(app, raise);
-    }
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let app = handle;
+        if on {
+            COVERED.store(0, Ordering::Relaxed);
+        }
+        let open = with_window_now(&app, "main", |w| {
+            if on {
+                w.setCanHide(false);
+            }
+            w.isVisible()
+        }).unwrap_or(false);
+        MAIN_OPEN.store(open || (!on && MAIN_OPEN.load(Ordering::Relaxed)), Ordering::Relaxed);
+        with_window_now(&app, "overlay", |w| {
+            w.setCanHide(false);
+            if on {
+                raise(w);
+            }
+        });
+        let policy = if on { ActivationPolicy::Accessory } else { ActivationPolicy::Regular };
+        if let Err(e) = app.set_activation_policy(policy) {
+            log::warn!("Overlay: could not change the activation policy: {e}");
+        }
+        crate::tray::set_visible(&app, on);
+        if !on {
+            with_window_now(&app, "main", |w| w.setCanHide(true));
+        }
+        log::info!("Game {}: main window open: {open}", if on { "on" } else { "over" });
+    });
+    // The switch works a moment later.
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        for ms in [500, 1500] {
+            tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+            keep_main(&app);
+        }
+    });
+}
+
+/// Whether the main window was open when the game started or ended.
+static MAIN_OPEN: AtomicBool = AtomicBool::new(false);
+
+/// The user closed the main window: do not bring it back.
+pub fn main_closed() {
+    MAIN_OPEN.store(false, Ordering::Relaxed);
+}
+
+/// Brings the main window back if the switch took it away. It stays behind the
+/// window in use, and the game keeps the keyboard.
+fn keep_main(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(mtm) = objc2::MainThreadMarker::new() else { return };
+        if !MAIN_OPEN.load(Ordering::Relaxed) {
+            return;
+        }
+        with_window_now(&handle, "main", |w| {
+            let ns_app = NSApplication::sharedApplication(mtm);
+            if w.isMiniaturized() || (w.isVisible() && !ns_app.isHidden()) {
+                return;
+            }
+            log::warn!("macOS hid the main window (app hidden: {}): showing it again", ns_app.isHidden());
+            ns_app.unhideWithoutActivation();
+            w.orderFront(None);
+        });
+    });
 }
 
 /// Puts the window where a game cannot cover it.

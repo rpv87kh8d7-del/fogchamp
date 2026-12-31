@@ -9,6 +9,7 @@ mod matchups;
 mod migrate;
 mod mistakes;
 mod models;
+mod modes;
 mod opgg;
 mod overlay_place;
 mod recorder;
@@ -18,7 +19,7 @@ mod tts;
 mod overlay_windows;
 #[cfg(target_os = "macos")]
 mod overlay_macos;
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 mod tray;
 
 use models::{AppState, ConnectionStatus};
@@ -904,7 +905,7 @@ fn my_pick(s: &models::AppState) -> Option<(i64, &'static str)> {
     let mode = game.live_data.as_ref()?.game_mode.as_str();
     let me = game.allies.iter().find(|p| p.is_local && p.champion_id > 0)?;
     let lane = match mode {
-        "ARAM" => "aram",
+        m if modes::is_aram(game.queue_id, m) => "aram",
         "CLASSIC" | "PRACTICETOOL" | "SWIFTPLAY" => match me.position.to_lowercase().as_str() {
             "" | "none" => advisor::main_lane(&s.match_history).unwrap_or("mid"),
             p => map_position(p),
@@ -1050,8 +1051,9 @@ async fn poll_loop(
             let first_tick = state.lock().await.status != ConnectionStatus::ChampSelect;
             if first_tick {
                 let mut is_aram_mode = false;
-                if let Ok((queue_id, _)) = lcu::get_current_queue(&creds).await {
-                    is_aram_mode = queue_id == 450 || queue_id == 900;
+                if let Ok(queue) = lcu::get_current_queue(&creds).await {
+                    // ARURF deals out champions too, and has no lane to advise for.
+                    is_aram_mode = queue.is_aram() || queue.id == 900;
                     let mut s = state.lock().await;
                     s.game_mode = if is_aram_mode { "aram".to_string() } else { "classic".to_string() };
                 }
@@ -1583,7 +1585,7 @@ async fn poll_loop(
                                 Err(e) => log::info!("Gold timeline not ready yet: {}", e),
                             }
                         }
-                        let current_queue = lcu::get_current_queue(&creds).await.map(|(id, _)| id).unwrap_or(0);
+                        let current_queue = lcu::get_current_queue(&creds).await.map(|q| q.id).unwrap_or(0);
                         let mut s = state.lock().await;
                         s.status = ConnectionStatus::PostGame;
                         stats.mistakes = detect_mistakes(&s);
@@ -2690,6 +2692,8 @@ pub fn run() {
             }
         });
     });
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_window_event(tray::on_window_event);
     let builder = builder
         .manage(recorder::SharedRecorder::default())
         .plugin(tauri_plugin_opener::init());
@@ -2787,11 +2791,10 @@ pub fn run() {
                 s.mini_position = cfg.mini_position;
                 s.overlay_position = cfg.overlay_position;
                 #[cfg(target_os = "windows")]
-                {
-                    tray::set_keep(cfg.close_to_tray);
-                    if let Err(e) = tray::create(app.handle()) {
-                        log::warn!("tray: {e}");
-                    }
+                tray::set_keep(cfg.close_to_tray);
+                #[cfg(any(target_os = "windows", target_os = "macos"))]
+                if let Err(e) = tray::create(app.handle()) {
+                    log::warn!("tray: {e}");
                 }
                 s.recording_permission = recorder::has_permission();
                 s.flash_key = cfg.flash_key;
@@ -2822,8 +2825,16 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app, _event| {
+            // A click on the Dock icon, or the app opened again. Without this a
+            // closed window could not be brought back.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                tray::show_main(_app);
+            }
+        });
 }
 
 #[cfg(test)]

@@ -971,7 +971,9 @@ fn queue_label(queue_id: i64) -> &'static str {
         400 => "Normal Draft",
         430 => "Normal Blind",
         490 => "Quickplay",
+        480 => "Swiftplay",
         450 => "ARAM",
+        2400 => "ARAM: Mayhem",
         1700 | 1710 => "Arena",
         _ => "",
     }

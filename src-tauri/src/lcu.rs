@@ -818,6 +818,7 @@ pub async fn get_end_of_game_stats(creds: &LcuCredentials) -> Result<PostGameSta
         .unwrap_or(0);
 
     // Parse the LCU response into our clean types
+    let lanes = crate::modes::game_has_lanes(&raw);
     let mut teams = vec![];
 
     if let Some(raw_teams) = raw.get("teams").and_then(|t| t.as_array()) {
@@ -856,6 +857,7 @@ pub async fn get_end_of_game_stats(creds: &LcuCredentials) -> Result<PostGameSta
                         rp.get("detectedTeamPosition")
                             .and_then(|v| v.as_str())
                             .or_else(|| rp.get("selectedPosition").and_then(|v| v.as_str()))
+                            .filter(|_| lanes)
                             .unwrap_or(""),
                     );
 
@@ -1239,7 +1241,10 @@ pub async fn get_player_ranked_stats(creds: &LcuCredentials, puuid: &str) -> (St
 // Riot's `timeline.lane` is unreliable on its own (junglers report JUNGLE which
 // the LCU sometimes returns as TOP), so we cross-check with summoner spell 11
 // (Smite) and CS/vision heuristics — same pattern used in `get_match_details`.
-fn derive_position_from_history(participant: &serde_json::Value, stats: &serde_json::Value, duration_secs: i64) -> String {
+fn derive_position_from_history(game: &serde_json::Value, participant: &serde_json::Value, stats: &serde_json::Value, duration_secs: i64) -> String {
+    if !crate::modes::game_has_lanes(game) {
+        return String::new();
+    }
     let timeline = participant.get("timeline").unwrap_or(&serde_json::Value::Null);
     let lane = timeline.get("lane").and_then(|v| v.as_str()).unwrap_or("");
     let role = timeline.get("role").and_then(|v| v.as_str()).unwrap_or("");
@@ -1339,7 +1344,7 @@ pub async fn get_player_match_history(creds: &LcuCredentials, puuid: &str) -> Re
                         vision_score: stats.get("visionScore").and_then(|v| v.as_i64()).unwrap_or(0),
                         gold_earned: stats.get("goldEarned").and_then(|v| v.as_i64()).unwrap_or(0),
                         total_damage: stats.get("totalDamageDealtToChampions").and_then(|v| v.as_i64()).unwrap_or(0),
-                        position: derive_position_from_history(me, stats, duration),
+                        position: derive_position_from_history(game, me, stats, duration),
                         team_id: me.get("teamId").and_then(|v| v.as_i64()).unwrap_or(0),
                         spell_ids: [
                             me.get("spell1Id").and_then(|v| v.as_i64()).unwrap_or(0),
@@ -1405,7 +1410,7 @@ pub async fn get_match_history(creds: &LcuCredentials) -> Result<Vec<MatchHistor
                         vision_score: stats.get("visionScore").and_then(|v| v.as_i64()).unwrap_or(0),
                         gold_earned: stats.get("goldEarned").and_then(|v| v.as_i64()).unwrap_or(0),
                         total_damage: stats.get("totalDamageDealtToChampions").and_then(|v| v.as_i64()).unwrap_or(0),
-                        position: derive_position_from_history(me, stats, duration),
+                        position: derive_position_from_history(game, me, stats, duration),
                         team_id: me.get("teamId").and_then(|v| v.as_i64()).unwrap_or(0),
                         spell_ids: [
                             me.get("spell1Id").and_then(|v| v.as_i64()).unwrap_or(0),
@@ -1457,7 +1462,7 @@ pub async fn get_game_lineup(creds: &LcuCredentials, game_id: i64) -> Result<Vec
             LineupPlayer {
                 champion_id: p.get("championId").and_then(|v| v.as_i64()).unwrap_or(0),
                 team_id: p.get("teamId").and_then(|v| v.as_i64()).unwrap_or(0),
-                position: derive_position_from_history(p, stats, duration),
+                position: derive_position_from_history(&raw, p, stats, duration),
             }
         }).collect::<Vec<_>>())
         .unwrap_or_default();
@@ -1538,6 +1543,7 @@ pub async fn get_match_board(creds: &LcuCredentials, game_id: i64) -> Result<(Po
     let parts = map_match_participants(creds, &raw).await;
     let identities_map = &parts.identities;
     let my_pid = parts.my_pid;
+    let lanes = crate::modes::game_has_lanes(&raw);
 
     if let Some(participants) = raw.get("participants").and_then(|p| p.as_array()) {
         for p in participants {
@@ -1564,7 +1570,9 @@ pub async fn get_match_board(creds: &LcuCredentials, game_id: i64) -> Result<(Po
             let role = timeline.get("role").and_then(|v| v.as_str()).unwrap_or("");
             let has_smite = p.get("spell1Id").and_then(|v| v.as_i64()).unwrap_or(0) == 11
                 || p.get("spell2Id").and_then(|v| v.as_i64()).unwrap_or(0) == 11;
-            let position = normalize_position(if has_smite {
+            let position = normalize_position(if !lanes {
+                ""
+            } else if has_smite {
                 "JUNGLE"
             } else {
                 match (lane, role) {
@@ -1973,8 +1981,42 @@ pub async fn get_match_timeline(
     Ok(MatchTimeline { objectives: vec![], gold: timeline, deaths: death_events, phases })
 }
 
+/// The queue of the lobby or game, from the gameflow session.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct QueueInfo {
+    pub id: i64,
+    pub name: String,
+    pub mode: String,
+    pub map_id: i64,
+}
+
+impl QueueInfo {
+    fn of(session: &serde_json::Value) -> Self {
+        let null = &serde_json::Value::Null;
+        let queue = session.get("gameData").and_then(|g| g.get("queue")).unwrap_or(null);
+        // Custom games can lack them in the queue.
+        let map = session.get("map").unwrap_or(null);
+        let text = |v: &serde_json::Value, k: &str| v.get(k).and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(str::to_string);
+        let number = |v: &serde_json::Value, k: &str| v.get(k).and_then(|v| v.as_i64()).filter(|n| *n > 0);
+        QueueInfo {
+            id: number(queue, "id").unwrap_or(0),
+            name: text(queue, "description").unwrap_or_default(),
+            mode: text(queue, "gameMode").or_else(|| text(map, "gameMode")).unwrap_or_default(),
+            map_id: number(queue, "mapId").or_else(|| number(map, "id")).unwrap_or(0),
+        }
+    }
+
+    pub fn is_aram(&self) -> bool {
+        crate::modes::is_aram(self.id, &self.mode)
+    }
+
+    pub fn has_lanes(&self) -> bool {
+        crate::modes::has_lanes(self.id, self.map_id, &self.mode)
+    }
+}
+
 /// Get the current queue ID from the gameflow session.
-pub async fn get_current_queue(creds: &LcuCredentials) -> Result<(i64, String), String> {
+pub async fn get_current_queue(creds: &LcuCredentials) -> Result<QueueInfo, String> {
     let client = lcu_client();
     let resp = client
         .get(lcu_url(creds, "/lol-gameflow/v1/session"))
@@ -1986,20 +2028,7 @@ pub async fn get_current_queue(creds: &LcuCredentials) -> Result<(i64, String), 
     let raw: serde_json::Value = resp.json().await
         .map_err(|e| format!("Failed to parse gameflow session: {}", e))?;
 
-    let queue_id = raw.get("gameData")
-        .and_then(|g| g.get("queue"))
-        .and_then(|q| q.get("id"))
-        .and_then(|v| v.as_i64())
-        .unwrap_or(0);
-
-    let queue_name = raw.get("gameData")
-        .and_then(|g| g.get("queue"))
-        .and_then(|q| q.get("description"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("Normal")
-        .to_string();
-
-    Ok((queue_id, queue_name))
+    Ok(QueueInfo::of(&raw))
 }
 
 /// Get live game session info (players in current game).
@@ -2070,18 +2099,10 @@ pub async fn get_live_game(creds: &LcuCredentials, me: &LocalIdentity) -> Result
     let raw: serde_json::Value = resp.json().await
         .map_err(|e| format!("Failed to parse live game: {}", e))?;
 
-    let queue_id = raw.get("gameData")
-        .and_then(|g| g.get("queue"))
-        .and_then(|q| q.get("id"))
-        .and_then(|v| v.as_i64())
-        .unwrap_or(0);
-
-    let queue_name = raw.get("gameData")
-        .and_then(|g| g.get("queue"))
-        .and_then(|q| q.get("description"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("Game")
-        .to_string();
+    let queue = QueueInfo::of(&raw);
+    let has_lanes = queue.has_lanes();
+    info!("Live game queue: {:?}, lanes: {}", queue, has_lanes);
+    let queue_name = if queue.name.is_empty() { "Game".to_string() } else { queue.name.clone() };
 
     // Log gameData keys for debugging
     if let Some(gd) = raw.get("gameData").and_then(|g| g.as_object()) {
@@ -2308,7 +2329,7 @@ pub async fn get_live_game(creds: &LcuCredentials, me: &LocalIdentity) -> Result
     }
 
     info!("Live game: {} allies, {} enemies with ranks", allies.len(), enemies.len());
-    Ok(LiveGameState { queue_id, queue_name, allies, enemies, live_data: None, recommended_build: None, recommended_alternatives: None, gold_earned: 0.0, gold_seen: None })
+    Ok(LiveGameState { queue_id: queue.id, queue_name, has_lanes, allies, enemies, live_data: None, recommended_build: None, recommended_alternatives: None, gold_earned: 0.0, gold_seen: None })
 }
 
 // ============================================================
@@ -3252,6 +3273,34 @@ mod live_data_tests {
     use serde_json::json;
 
     #[test]
+    fn mayhem_has_no_lanes() {
+        // The client guesses a lane there too, from where the player stood.
+        let me = serde_json::json!({ "spell1Id": 32, "spell2Id": 4, "timeline": { "lane": "BOTTOM", "role": "DUO_CARRY" } });
+        let stats = serde_json::json!({ "totalMinionsKilled": 60, "visionScore": 0 });
+        let of = |queue: i64, map: i64, mode: &str| {
+            let game = serde_json::json!({ "queueId": queue, "mapId": map, "gameMode": mode });
+            derive_position_from_history(&game, &me, &stats, 1200)
+        };
+        assert_eq!(of(2400, 12, "KIWI"), "");
+        assert_eq!(of(450, 12, "ARAM"), "");
+        assert_eq!(of(420, 11, "CLASSIC"), "BOTTOM");
+        assert_eq!(of(480, 11, "SWIFTPLAY"), "BOTTOM");
+    }
+
+    #[test]
+    fn the_queue_tells_the_mode() {
+        let q = QueueInfo::of(&serde_json::json!({ "gameData": { "queue": { "id": 2400, "description": "ARAM: Mayhem", "gameMode": "KIWI", "mapId": 12 } } }));
+        assert_eq!((q.name.as_str(), q.is_aram(), q.has_lanes()), ("ARAM: Mayhem", true, false));
+        // A custom game: no queue to speak of.
+        let q = QueueInfo::of(&serde_json::json!({ "gameData": { "queue": { "id": -1, "mapId": 0, "gameMode": "" } }, "map": { "id": 12, "gameMode": "KIWI" } }));
+        assert_eq!((q.id, q.is_aram(), q.has_lanes()), (0, true, false));
+        let q = QueueInfo::of(&serde_json::json!({ "gameData": { "queue": { "id": 420, "gameMode": "CLASSIC", "mapId": 11 } } }));
+        assert_eq!((q.is_aram(), q.has_lanes()), (false, true));
+        // Nothing known, as before: Summoner's Rift.
+        assert!(QueueInfo::of(&serde_json::json!({})).has_lanes());
+    }
+
+    #[test]
     fn objectives_go_to_the_right_team() {
         let raw = json!({ "teams": [
             { "teamId": 100, "win": "Fail", "towerKills": 2, "dragonKills": 1 },
@@ -3280,7 +3329,7 @@ mod live_data_tests {
     }
 
     fn game(allies: Vec<LiveGamePlayer>, enemies: Vec<LiveGamePlayer>) -> LiveGameState {
-        LiveGameState { queue_id: 420, queue_name: "Ranked".into(), allies, enemies, live_data: None, recommended_build: None, recommended_alternatives: None, gold_earned: 0.0, gold_seen: None }
+        LiveGameState { queue_id: 420, queue_name: "Ranked".into(), has_lanes: true, allies, enemies, live_data: None, recommended_build: None, recommended_alternatives: None, gold_earned: 0.0, gold_seen: None }
     }
 
     fn answer(time: f64) -> serde_json::Value {

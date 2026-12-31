@@ -11,6 +11,7 @@ import { matchPrompt } from "./matchPrompt";
 import { useGameFacts, type GameFacts } from "./gameFacts";
 import { BoxPlacer, boxRoom, type Spot } from "./BoxPlacer";
 import { settleTeam } from "./roles";
+import { modeGroup, queueLabel } from "./modes";
 import { overlayLayout, OVERLAY_COLUMN, OVERLAY_GAP, type OverlayLayout } from "./overlayLayout";
 import { isApex, lpChange, type LpChange } from "./lp";
 import { mistakesByTime, trackedGames, reviewItems, type GameMistakes, type ReviewItem, type ReviewShow } from "./habits";
@@ -199,6 +200,8 @@ interface GameEvent {
 
 interface LiveGameState {
   queue_name: string;
+  /** False in ARAM and the like: no lane opponents, no dragon. */
+  has_lanes: boolean;
   allies: LiveGamePlayer[];
   enemies: LiveGamePlayer[];
   live_data: LiveGameData | null;
@@ -1324,13 +1327,6 @@ function hasStrongUlt(championId: number): boolean {
   return strongUlts.has(championId);
 }
 
-// Level plan doesn't apply to ARAM (no real lane matchup).
-// Other rotating modes (Arena, TFT, URF) don't surface this overlay anyway.
-function isAramQueue(queueName: string): boolean {
-  const q = queueName.toLowerCase();
-  return q.includes("aram") || q.includes("howling abyss") || q.includes("all random");
-}
-
 function buildLevelPlan(yourId: number, enemyId: number, position?: string): LevelPlanEntry[] {
   const your = getCurve(yourId);
   const enemy = getCurve(enemyId);
@@ -2374,7 +2370,7 @@ function App() {
   const hasChampion = state.champion_id && state.champion_id > 0 && championInfo;
   const hasBuild = state.build;
   const isAram = state.game_mode === "aram";
-  const laneOpponent = hasChampion && state.draft ? pickLaneOpponent(state.assigned_position, state.draft.enemies) : null;
+  const laneOpponent = hasChampion && state.draft && !isAram ? pickLaneOpponent(state.assigned_position, state.draft.enemies) : null;
   const lanePairs = useMemo(
     () => state.draft && !isAram ? pairLanes(state.draft.allies, state.draft.enemies) : [],
     [state.draft, isAram],
@@ -2591,7 +2587,7 @@ function App() {
                           <PositionIcon pos={state.assigned_position} size={13} /> {POSITION_LABELS[state.assigned_position] || state.assigned_position.toUpperCase()}
                         </span>
                       )}
-                      {laneOpponent && !isAram && (
+                      {laneOpponent && (
                         <>
                           <span className="csel-hero-vs">vs</span>
                           <ChampionIcon championId={laneOpponent.champion_id} size={18} />
@@ -2631,7 +2627,7 @@ function App() {
             {hasChampion && laneOpponent && (
               <LanePlanCard yourId={state.champion_id!} enemyId={laneOpponent.champion_id}
                 counterWr={state.counters[laneOpponent.champion_id.toString()]}
-                position={state.assigned_position ?? undefined} showPlan={!isAram} />
+                position={state.assigned_position ?? undefined} />
             )}
           </div>
 
@@ -3439,10 +3435,7 @@ function MatchHistoryView({ history, recordingFor, onWatch, mine }: {
   const [modeFilter, setModeFilter] = useState<string>("all");
   const [showAll, setShowAll] = useState(false);
 
-  let modeFiltered = history;
-  if (modeFilter === "ranked") modeFiltered = modeFiltered.filter(m => m.queue_id === 420 || m.queue_id === 440);
-  else if (modeFilter === "normal") modeFiltered = modeFiltered.filter(m => m.queue_id === 400 || m.queue_id === 430 || m.queue_id === 490);
-  else if (modeFilter === "aram") modeFiltered = modeFiltered.filter(m => m.queue_id === 450 || m.queue_id === 900 || m.game_mode === "ARAM");
+  const modeFiltered = modeFilter === "all" ? history : history.filter(m => modeGroup(m) === modeFilter);
   const filtered = champFilter ? modeFiltered.filter(m => m.champion_id === champFilter) : modeFiltered;
   const visible = showAll ? filtered : filtered.slice(0, 10);
   // What is on screen first, then the rest of the history.
@@ -3474,9 +3467,7 @@ function MatchHistoryView({ history, recordingFor, onWatch, mine }: {
               value: mode,
               label: <>{mode === "all" ? "All" : mode === "ranked" ? "Ranked" : mode === "normal" ? "Normal" : "ARAM"}
                 <span className="mh-mode-count">{mode === "all" ? history.length
-                  : mode === "ranked" ? history.filter(m => m.queue_id === 420 || m.queue_id === 440).length
-                  : mode === "normal" ? history.filter(m => m.queue_id === 400 || m.queue_id === 430 || m.queue_id === 490).length
-                  : history.filter(m => m.queue_id === 450 || m.queue_id === 900 || m.game_mode === "ARAM").length}</span></>,
+                  : history.filter(m => modeGroup(m) === mode).length}</span></>,
             }))} />
         </div>
         <div className="mh-summary">
@@ -3561,20 +3552,6 @@ function MatchHistoryRow({ match: m, own, recording, onWatch }: {
 
 export function isPractice(m: MatchHistoryEntry): boolean {
   return m.game_mode === "PRACTICETOOL";
-}
-
-export function queueLabel(queueId: number, gameMode: string): string {
-  if (gameMode === "PRACTICETOOL") return "Practice Tool";
-  // Common queue IDs
-  if (queueId === 420) return "Ranked Solo";
-  if (queueId === 440) return "Ranked Flex";
-  if (queueId === 450 || queueId === 900) return "ARAM";
-  if (queueId === 400) return "Normal Draft";
-  if (queueId === 430) return "Normal Blind";
-  if (queueId === 490) return "Quickplay";
-  if (gameMode === "ARAM") return "ARAM";
-  if (gameMode === "CLASSIC") return "Normal";
-  return gameMode;
 }
 
 export function timeAgo(timestamp: number): string {
@@ -3665,11 +3642,11 @@ function SpikeIcon({ kind }: { kind: "sword" | "ult" | "crown" }) {
 // The lane card: the phase summary as chips, then all 18 levels as a grid of
 // cells (two rows of nine) so the whole plan reads without scrolling. Hovering
 // a cell shows its coaching tip underneath.
-function LanePlanCard({ yourId, enemyId, counterWr, position, showPlan }: {
-  yourId: number; enemyId: number; counterWr?: number; position?: string; showPlan: boolean;
+function LanePlanCard({ yourId, enemyId, counterWr, position }: {
+  yourId: number; enemyId: number; counterWr?: number; position?: string;
 }) {
   const analysis = analyzeMatchup(yourId, enemyId, counterWr);
-  const plan = useMemo(() => showPlan ? buildLevelPlan(yourId, enemyId, position) : [], [yourId, enemyId, position, showPlan]);
+  const plan = useMemo(() => buildLevelPlan(yourId, enemyId, position), [yourId, enemyId, position]);
   const [hovered, setHovered] = useState<number | null>(null);
   const { notes, save } = useMatchupNotes();
   const note = notes[matchupNoteKey(yourId, enemyId)] ?? "";
@@ -3711,7 +3688,7 @@ function LanePlanCard({ yourId, enemyId, counterWr, position, showPlan }: {
                 onClick={() => setView(view === "tips" ? "plan" : "tips")}>{view === "tips" ? "Level plan" : `Tips (${tips.length})`}</button>
             </Hint>
         )}
-        {showPlan && !note && !noteEditing && (
+        {!note && !noteEditing && (
           <button type="button" className="csel-note-add" onClick={() => setNoteEditing(true)}
             title="Write a note for this matchup; it shows here next time">+ Note</button>
         )}
@@ -3760,7 +3737,7 @@ function LanePlanCard({ yourId, enemyId, counterWr, position, showPlan }: {
           </div>
         </>
       )}
-      {showPlan && (note || noteEditing) && (
+      {(note || noteEditing) && (
         <MatchupNotebook enemyId={enemyId} note={note} editing={noteEditing} setEditing={setNoteEditing}
           save={text => save(yourId, enemyId, text)} />
       )}
@@ -4266,7 +4243,7 @@ function LiveGameView({ game, onViewPlayer, recording }: { game: LiveGameState; 
             </>
           ) : <span className="lg-state-empty">Waiting for the game to load…</span>}
         </div>
-        <div className="q-card lg-state-obj">
+        {game.has_lanes && <div className="q-card lg-state-obj">
           <h3 className="q-label">Objectives</h3>
           {ld ? computeObjectiveSpawns(ld.events, ld.game_time).slice(0, 3).map(o => (
             <div key={o.kind} className="lg-obj-row">
@@ -4278,10 +4255,10 @@ function LiveGameView({ game, onViewPlayer, recording }: { game: LiveGameState; 
             </div>
           )) : <span className="lg-state-empty">—</span>}
           {ld && <ObjectiveTimers events={ld.events} gameTime={ld.game_time} />}
-        </div>
+        </div>}
       </section>
 
-      {ld && <LaneMatchups allies={game.allies} enemies={game.enemies} />}
+      {ld && game.has_lanes && <LaneMatchups allies={game.allies} enemies={game.enemies} />}
 
       {buildSlots.length > 0 && (
         <BuildSequencePanel
@@ -5893,7 +5870,7 @@ function OverlayApp() {
   useEffect(() => {
     const game = state?.live_game;
     const ld = game?.live_data;
-    if (!game || !ld || isAramQueue(game.queue_name)) return;
+    if (!game || !ld || !game.has_lanes) return;
     const spawns = computeObjectiveSpawns(ld.events, ld.game_time);
     for (const s of spawns) {
       if (s.eta > 0 && s.eta <= 30 && !objSpoken.has(s.spawnTime)) {
@@ -5983,28 +5960,31 @@ function OverlayApp() {
   const matchups: { ally: LiveGamePlayer; enemy: LiveGamePlayer; allyGold: number; enemyGold: number; diff: number }[] = [];
   const usedEnemies = new Set<number>();
 
-  // First pass: match by position
-  for (const ally of game.allies) {
+  // First pass: match by position. Without lanes nobody has an opponent, and
+  // the rows are only the two teams, richest first.
+  const byGold = (team: LiveGamePlayer[]) => game.has_lanes ? team : [...team].sort((a, b) => playerTotalGold(b) - playerTotalGold(a));
+  const allies = byGold(game.allies), enemies = byGold(game.enemies);
+  for (const ally of allies) {
     const allyPos = ally.position ? normPos(ally.position) : "";
     if (!allyPos) continue;
-    const enemyIdx = game.enemies.findIndex((e, i) => !usedEnemies.has(i) && e.position && normPos(e.position) === allyPos);
+    const enemyIdx = enemies.findIndex((e, i) => !usedEnemies.has(i) && e.position && normPos(e.position) === allyPos);
     if (enemyIdx >= 0) {
       usedEnemies.add(enemyIdx);
       const ag = playerTotalGold(ally);
-      const eg = playerTotalGold(game.enemies[enemyIdx]);
-      matchups.push({ ally, enemy: game.enemies[enemyIdx], allyGold: ag, enemyGold: eg, diff: ag - eg });
+      const eg = playerTotalGold(enemies[enemyIdx]);
+      matchups.push({ ally, enemy: enemies[enemyIdx], allyGold: ag, enemyGold: eg, diff: ag - eg });
     }
   }
 
   // Second pass: pair remaining by index
-  for (const ally of game.allies) {
+  for (const ally of allies) {
     if (matchups.some(m => m.ally === ally)) continue;
-    const enemyIdx = game.enemies.findIndex((_, i) => !usedEnemies.has(i));
+    const enemyIdx = enemies.findIndex((_, i) => !usedEnemies.has(i));
     if (enemyIdx >= 0) {
       usedEnemies.add(enemyIdx);
       const ag = playerTotalGold(ally);
-      const eg = playerTotalGold(game.enemies[enemyIdx]);
-      matchups.push({ ally, enemy: game.enemies[enemyIdx], allyGold: ag, enemyGold: eg, diff: ag - eg });
+      const eg = playerTotalGold(enemies[enemyIdx]);
+      matchups.push({ ally, enemy: enemies[enemyIdx], allyGold: ag, enemyGold: eg, diff: ag - eg });
     }
   }
 
@@ -6018,7 +5998,7 @@ function OverlayApp() {
   const me: LiveGamePlayer | null = findMe(game, state.summoner_name);
 
   let myEnemy: LiveGamePlayer | null = null;
-  if (me) {
+  if (me && game.has_lanes) {
     const matched = matchups.find(m => m.ally === me);
     myEnemy = matched ? matched.enemy : (game.enemies[0] ?? null);
   }
@@ -6027,7 +6007,7 @@ function OverlayApp() {
   const ovBuildSlots = me?.live ? computeBuildSequence(game.recommended_build, me.live.items) : [];
 
   // --- Upcoming objective spawns ---
-  const ovSpawns = ld ? computeObjectiveSpawns(ld.events, ld.game_time) : [];
+  const ovSpawns = ld && game.has_lanes ? computeObjectiveSpawns(ld.events, ld.game_time) : [];
   // Show only the next 2 (current LIVE, next imminent) and only when relevant (≤90s or just spawned)
   const ovSpawnsVisible = ovSpawns.filter(s => s.eta <= 90).slice(0, 2);
 
@@ -6080,9 +6060,9 @@ function OverlayApp() {
               <span className="ov-lane-gold">{Math.round(m.allyGold).toLocaleString()}</span>
             </div>
             <div className="ov-lane-center">
-              <span className={`ov-lane-diff ${m.diff > 200 ? "is-up" : m.diff < -200 ? "is-down" : ""}`}>
+              {game.has_lanes && <span className={`ov-lane-diff ${m.diff > 200 ? "is-up" : m.diff < -200 ? "is-down" : ""}`}>
                 {m.diff > 0 ? "+" : m.diff < 0 ? "−" : "±"}{Math.abs(Math.round(m.diff)).toLocaleString()}
-              </span>
+              </span>}
             </div>
             <div className="ov-lane-player ov-lane-enemy">
               <span className="ov-lane-gold">{Math.round(m.enemyGold).toLocaleString()}</span>
@@ -6186,7 +6166,7 @@ function OverlayApp() {
  *  data does not carry it. */
 function liveGoal(game: LiveGameState, me: LiveGamePlayer, goal: GameGoal | null): { value: string; met: boolean } | null {
   const ld = game.live_data;
-  if (!goal || !ld || !me.live || isAramQueue(game.queue_name)) return null;
+  if (!goal || !ld || !me.live || !game.has_lanes) return null;
   const minutes = ld.game_time / 60;
   const spec = GOAL_METRICS[goal.metric];
   let value: number;

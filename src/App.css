@@ -606,6 +606,8 @@
 
 /* Top row: time, team gold, objectives. */
 .lg-state { display: grid; grid-template-columns: 190px minmax(0, 1fr) 250px; gap: 16px; }
+/* Modes without lanes have no objectives card. */
+.lg-state:not(:has(.lg-state-obj)) { grid-template-columns: 190px minmax(0, 1fr); }
 .lg-state > .q-card { display: flex; flex-direction: column; gap: 10px; }
 .lg-timer { font-size: 32px; font-weight: 700; letter-spacing: -.5px; line-height: 1; color: var(--text-primary); font-variant-numeric: tabular-nums; }
 .lg-state-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -627,7 +629,7 @@
 .lg-obj-eta { font-weight: 600; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .lg-obj-eta.is-soon { color: var(--accent-gold-text); font-weight: 700; }
 .lg-obj-eta.is-up { color: var(--positive); font-weight: 700; }
-@media (max-width: 1100px) { .lg-state { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .lg-state-time { grid-column: 1 / -1; } }
+@media (max-width: 1100px) { .lg-state, .lg-state:not(:has(.lg-state-obj)) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .lg-state-time { grid-column: 1 / -1; } }
 
 /* Teams: one card per team, players as rows. */
 .lg-teams { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
