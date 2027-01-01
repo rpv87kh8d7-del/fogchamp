@@ -283,6 +283,67 @@ impl StatsWait {
     }
 }
 
+/// How long to wait before asking for match history again after a game: a
+/// minute of short waits, then five of longer ones. Some games are never there
+/// (Practice Tool, TFT).
+fn history_delay(tries: u32) -> Option<std::time::Duration> {
+    match tries {
+        0..20 => Some(std::time::Duration::from_secs(3)),
+        20..40 => Some(std::time::Duration::from_secs(15)),
+        _ => None,
+    }
+}
+
+fn in_history(history: &[models::MatchHistoryEntry], game_id: i64) -> bool {
+    history.iter().any(|m| m.game_id == game_id)
+}
+
+/// Takes in a list that has the finished game, unless another account has
+/// logged in since it was asked for.
+fn take_history(s: &mut AppState, asked_by: &Option<String>, game_id: i64, history: Vec<models::MatchHistoryEntry>) -> bool {
+    if s.summoner_puuid != *asked_by || !in_history(&history, game_id) {
+        return false;
+    }
+    set_match_history(s, history);
+    true
+}
+
+/// Puts a finished game in the recent games as soon as the client lists it. On
+/// its own, since the player can be anywhere by then: on the client's
+/// post-game screen with Home open here, in an older match, in the next lobby.
+fn add_to_history(game_id: i64, creds: &models::LcuCredentials, state: &SharedState, app: &tauri::AppHandle) {
+    if game_id <= 0 {
+        return;
+    }
+    let (creds, state, app) = (creds.clone(), Arc::clone(state), app.clone());
+    tauri::async_runtime::spawn(async move {
+        let asked_by = state.lock().await.summoner_puuid.clone();
+        let mut tries = 0;
+        while let Some(delay) = history_delay(tries) {
+            tries += 1;
+            {
+                let s = state.lock().await;
+                if s.summoner_puuid != asked_by || in_history(&s.match_history, game_id) {
+                    return;
+                }
+            }
+            if let Ok(history) = lcu::get_match_history(&creds).await {
+                let mut s = state.lock().await;
+                if take_history(&mut s, &asked_by, game_id, history) {
+                    relink_recordings(&app, &s.match_history);
+                    fill_recording_gold(&app, &creds);
+                    remember_player(&app, &s);
+                    let _ = app.emit("app-state-changed", s.clone());
+                    log::info!("Game {game_id} added to recent games (try {tries})");
+                    return;
+                }
+            }
+            tokio::time::sleep(delay).await;
+        }
+        log::info!("Game {game_id} did not come in match history");
+    });
+}
+
 /// Links recordings without a game to theirs once match history is in
 /// (recorder::relink), off the poll loop.
 fn relink_recordings(app: &tauri::AppHandle, history: &[models::MatchHistoryEntry]) {
@@ -1774,6 +1835,7 @@ async fn poll_loop(
                                 }
                             }
                         }
+                        add_to_history(stats.game_id, &creds, &state, &app_handle);
                         lp_pending = (queue_id == RANKED_SOLO && stats.game_id > 0).then_some((stats.game_id, 0));
                         if recorder::is_recording(&rec) {
                             let info = recording_info(&s, Some(&stats));
@@ -1869,6 +1931,8 @@ async fn poll_loop(
                 s.draft = None;
                 s.advice = None;
                 s.post_game = None;
+                // A game that ended without a summary.
+                let ended = s.live_game.as_ref().map_or(0, |g| g.game_id);
                 // Keep live_game until post-game has consumed snapshots
                 if s.live_game.as_ref().and_then(|lg| lg.live_data.as_ref()).map(|ld| ld.snapshots.is_empty()).unwrap_or(true) {
                     s.live_game = None;
@@ -1895,6 +1959,8 @@ async fn poll_loop(
                 }
                 remember_player(&app_handle, &s);
                 let _ = app_handle.emit("app-state-changed", s.clone());
+                drop(s);
+                add_to_history(ended, &creds, &state, &app_handle);
             }
         }
     }
@@ -3156,6 +3222,30 @@ mod phase_tests {
         assert!(w.details_due(start + DETAILS_AFTER + DETAILS_EVERY));
         w.details_tries = DETAILS_TRIES;
         assert!(!w.details_due(start + DETAILS_AFTER + DETAILS_EVERY * 10));
+    }
+
+    #[test]
+    fn a_finished_game_joins_the_recent_ones() {
+        let list = |ids: &[i64]| -> Vec<crate::models::MatchHistoryEntry> {
+            ids.iter().map(|id| serde_json::from_value(serde_json::json!({
+                "game_id": id, "champion_id": 1, "queue_id": 420, "game_mode": "CLASSIC", "win": true, "kills": 1,
+                "deaths": 1, "assists": 1, "duration_secs": 1800, "timestamp": 1, "cs": 1, "vision_score": 1,
+                "gold_earned": 1, "total_damage": 1,
+            })).unwrap()).collect()
+        };
+        let me = Some("me".to_string());
+        let mut s = crate::AppState { summoner_puuid: me.clone(), match_history: list(&[1]), ..Default::default() };
+        // Not listed yet: what is shown stays.
+        assert!(!super::take_history(&mut s, &me, 2, list(&[1])));
+        assert!(!super::take_history(&mut s, &me, 2, vec![]));
+        assert!(super::in_history(&s.match_history, 1));
+        // Another account has logged in meanwhile.
+        assert!(!super::take_history(&mut s, &Some("other".into()), 2, list(&[2, 1])));
+        assert!(super::take_history(&mut s, &me, 2, list(&[2, 1])));
+        assert!(super::in_history(&s.match_history, 2));
+        // It gives up at some point.
+        let waits: u64 = (0..).map_while(super::history_delay).map(|d| d.as_secs()).sum();
+        assert_eq!(waits, 360);
     }
 
     #[test]
