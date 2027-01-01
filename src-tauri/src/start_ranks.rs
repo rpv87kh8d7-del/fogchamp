@@ -61,7 +61,7 @@ pub fn remember(app: &tauri::AppHandle, game: StartRanks) {
     add(&mut games, game);
     let write = || -> Result<(), String> {
         let text = serde_json::to_string(&games).map_err(|e| e.to_string())?;
-        std::fs::write(crate::config::data_file(app, "start_ranks.json")?, text).map_err(|e| e.to_string())
+        crate::config::write_whole(&crate::config::data_file(app, "start_ranks.json")?, &text)
     };
     if let Err(e) = write() { log::warn!("Could not save the ranks at the start: {}", e); }
 }

@@ -90,6 +90,8 @@ pub struct AppState {
     pub video_encoder: String,
     /// Recordings in HEVC (macOS).
     pub smaller_files: bool,
+    /// Room for recordings in GB, 0 for no limit.
+    pub recordings_gb: u32,
     pub gpu_encoder_failed: bool,
     /// Record games to disk (macOS only; off until the user opts in, since
     /// it triggers the Screen Recording permission prompt).
@@ -322,6 +324,7 @@ impl Default for AppState {
             cue_volume: 100,
             video_encoder: "auto".to_string(),
             smaller_files: true,
+            recordings_gb: crate::recorder::DEFAULT_SPACE_GB,
             gpu_encoder_failed: false,
             record_games: false,
             match_found_notify: true,

@@ -903,7 +903,8 @@ pub fn finish(rec: &SharedRecorder, game: GameInfo) -> Option<(RecordingResult, 
     write_meta(&result.path, &meta);
     log::info!("recording saved: {result:?}, {} moments", meta.game.moments.len());
     if let Some(dir) = result.path.parent() {
-        prune(dir, KEEP_RECENT);
+        let space = u64::from(SPACE_GB.load(std::sync::atomic::Ordering::Relaxed)) * 1_000_000_000;
+        prune(dir, KEEP_RECENT, space);
     }
     Some((result, !timed_out))
 }
@@ -1048,7 +1049,9 @@ fn read_meta(video: &Path) -> Option<RecordingMeta> {
 
 fn write_meta(video: &Path, meta: &RecordingMeta) {
     if let Ok(text) = serde_json::to_string(meta) {
-        let _ = std::fs::write(video.with_extension("json"), text);
+        if let Err(e) = crate::config::write_whole(&video.with_extension("json"), &text) {
+            log::error!("recording: could not save what {} is of: {e}", video.display());
+        }
     }
 }
 
@@ -1173,16 +1176,27 @@ pub fn recover_orphans(dir: &Path) {
     }
 }
 
-/// Recordings kept besides the ones the user chose to keep. At ~1.6 GB per
-/// 35-minute game this caps the folder near 16 GB.
+/// Recordings kept besides the ones the user chose to keep.
 pub const KEEP_RECENT: usize = 10;
+/// The room they may take in GB, of which 0 is no limit. Ten games of 35
+/// minutes are 11 GB in HEVC and 16 GB in H.264.
+pub const SPACE_CHOICES: [u32; 5] = [5, 10, 15, 20, 0];
+pub const DEFAULT_SPACE_GB: u32 = 15;
+/// The player's choice (`UserConfig.recordings_gb`).
+pub static SPACE_GB: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(DEFAULT_SPACE_GB);
 
-/// Deletes the oldest recordings beyond `keep`, never touching one whose
-/// metadata says `"kept": true`; kept recordings do not count toward `keep`.
-pub fn prune(dir: &Path, keep: usize) {
+/// Deletes the oldest recordings beyond `keep`, or beyond `space` bytes
+/// together (0: no limit). Never the newest, and never one whose metadata says
+/// `"kept": true`; kept recordings do not count.
+pub fn prune(dir: &Path, keep: usize, space: u64) {
     let mut recent: Vec<RecordingEntry> = list(dir).into_iter().filter(|r| !r.meta.kept).collect();
     recent.sort_by(|a, b| b.meta.created_at.cmp(&a.meta.created_at));
-    for r in recent.into_iter().skip(keep) {
+    let mut used = 0;
+    for (i, r) in recent.into_iter().enumerate() {
+        used += std::fs::metadata(&r.path).map_or(0, |m| m.len());
+        if i < keep && (i == 0 || space == 0 || used <= space) {
+            continue;
+        }
         log::info!("recording: pruning {}", r.path.display());
         let _ = std::fs::remove_file(&r.path);
         let _ = std::fs::remove_file(r.path.with_extension("json"));
@@ -1315,13 +1329,40 @@ mod tests {
             )
             .unwrap();
         }
-        prune(&dir, 2);
+        prune(&dir, 2, 0);
         let mut left: Vec<String> = std::fs::read_dir(&dir)
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         left.sort();
         assert_eq!(left, ["1.json", "1.mp4", "3.json", "3.mp4", "4.json", "4.mp4"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn prune_keeps_within_the_space() {
+        let dir = std::env::temp_dir().join(format!("fogchamp-space-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // 0 is the oldest; 1 is kept by the user. 100 bytes each, the newest 250.
+        for i in 0..6 {
+            let video = dir.join(format!("{i}.mp4"));
+            std::fs::write(&video, vec![0; if i == 5 { 250 } else { 100 }]).unwrap();
+            std::fs::write(video.with_extension("json"), format!(r#"{{"kept":{},"created_at":{}}}"#, i == 1, 1_000 + i)).unwrap();
+        }
+        let left = || {
+            let mut v: Vec<String> = videos(&dir).iter().map(|p| p.file_stem().unwrap().to_string_lossy().into_owned()).collect();
+            v.sort();
+            v.join("")
+        };
+        prune(&dir, 10, 0);
+        assert_eq!(left(), "012345");
+        // 250 + 100 + 100 fit, the next does not; the kept one is not counted.
+        prune(&dir, 10, 450);
+        assert_eq!(left(), "1345");
+        // The newest stays even when it is too big by itself.
+        prune(&dir, 10, 50);
+        assert_eq!(left(), "15");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

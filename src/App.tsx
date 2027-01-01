@@ -379,6 +379,8 @@ export interface AppState {
   video_encoder: string;
   /** Recordings in HEVC (macOS). */
   smaller_files?: boolean;
+  /** Room for recordings in GB, 0 for no limit. */
+  recordings_gb?: number;
   gpu_encoder_failed: boolean;
   record_games: boolean;
   match_found_notify: boolean;
@@ -2479,7 +2481,7 @@ function App() {
                   recordings={recordings} recordingFor={recordingFor} onReview={startReview} onWatch={watch} onAll={() => setPage("games")} />
               )}
               {page === "games" && state.recording_supported && (recordings.length > 0 || state.record_games) && (
-                <RecordingsLibrary recordings={recordings} recordingOn={state.record_games}
+                <RecordingsLibrary recordings={recordings} spaceGb={state.recordings_gb ?? 15} recordingOn={state.record_games}
                   permission={state.recording_permission} onPermission={() => setSettings(IS_MAC ? "access" : "recording")} status={state.recording} champions={champMap} iconUrl={championIconUrl} onWatch={watch} />
               )}
               {page === "games" && <MatchHistoryView history={state.match_history} recordingFor={recordingFor} onWatch={watch} mine={{ tier: ownTier, offline, lp: state.lp_history }} />}

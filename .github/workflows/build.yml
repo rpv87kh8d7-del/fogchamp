@@ -13,6 +13,34 @@ permissions:
   contents: write
 
 jobs:
+  # Beside the build, so an installer is there also when a test fails; the run
+  # is then marked as failed.
+  test:
+    # The recording packages need the macOS 26 SDK.
+    runs-on: macos-26
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: pnpm install --frozen-lockfile
+      - name: Frontend tests
+        run: pnpm test
+      # Before the Rust tests: Tauri reads dist while it compiles.
+      - name: Type check and frontend build
+        run: pnpm build
+      - name: Rust tests
+        working-directory: src-tauri
+        run: cargo test --locked
+
   build:
     strategy:
       fail-fast: false

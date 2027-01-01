@@ -93,6 +93,14 @@ fn riot_installs() -> Vec<PathBuf> {
 pub fn read_lockfile() -> Option<LcuCredentials> {
     let mut possible_paths: Vec<Option<PathBuf>> = vec![];
 
+    // A stand-in for the client, in debug builds only.
+    #[cfg(debug_assertions)]
+    if let Ok(path) = std::env::var("FOGCHAMP_LOCKFILE") {
+        let content = std::fs::read_to_string(path).ok()?;
+        let parts: Vec<&str> = content.trim().split(':').collect();
+        return Some(LcuCredentials { port: parts.get(2)?.parse().ok()?, password: parts.get(3)?.to_string() });
+    }
+
     // The installs the Riot Client itself points at come first.
     for install in riot_installs() {
         #[cfg(target_os = "macos")]
@@ -2352,6 +2360,11 @@ pub async fn get_live_game(creds: &LcuCredentials, me: &LocalIdentity) -> Result
 // ============================================================
 
 fn live_client_url(path: &str) -> String {
+    // The stand-in of a debug build must not take the port of a real game.
+    #[cfg(debug_assertions)]
+    if let Ok(port) = std::env::var("FOGCHAMP_LIVE_PORT") {
+        return format!("https://127.0.0.1:{port}{path}");
+    }
     format!("https://127.0.0.1:2999{}", path)
 }
 

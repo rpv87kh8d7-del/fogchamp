@@ -32,35 +32,36 @@ type SharedState = Arc<Mutex<AppState>>;
 fn save_config(app: &tauri::AppHandle, s: &models::AppState) {
     // Merge into the on-disk config so other accounts' buckets (and the
     // active one) stay intact even if we don't yet know our puuid.
-    let mut cfg = config::load(app);
-    cfg.region = s.region.clone();
-    cfg.auto_apply = s.auto_apply;
-    cfg.tts_enabled = s.tts_enabled;
-    cfg.cue_volume = s.cue_volume;
-    cfg.gpu_encoder_failed = s.gpu_encoder_failed;
-    cfg.video_encoder = s.video_encoder.clone();
-    cfg.smaller_files = s.smaller_files;
-    cfg.record_games = s.record_games;
-    cfg.match_found_notify = s.match_found_notify;
-    cfg.close_to_tray = s.close_to_tray;
-    cfg.live_stats = s.live_stats;
-    cfg.mini_stats = s.mini_stats.clone();
-    cfg.mini_position = s.mini_position.clone();
-    cfg.mini_scale = Some(s.mini_scale);
-    cfg.mini_spot = s.mini_spot;
-    cfg.overlay_position = s.overlay_position.clone();
-    cfg.flash_key = s.flash_key.clone();
-    cfg.compare_rank = s.compare_rank.clone();
-    cfg.overlay_scale = s.overlay_scale;
-    cfg.overlay_sized = true;
-    cfg.overlay_opacity = s.overlay_opacity;
-    if let Some(puuid) = s.summoner_puuid.as_deref() {
-        cfg.set_lp_history(puuid, s.lp_history.clone());
-        cfg.set_goals(puuid, s.game_goal.clone(), s.goal_history.clone());
-        cfg.set_mistakes(puuid, s.mistake_history.clone());
-    }
-    // If puuid isn't known yet (rare: pre-connect save), don't touch lp buckets.
-    config::save(app, &cfg);
+    let _ = config::update(app, |cfg| {
+        cfg.region = s.region.clone();
+        cfg.auto_apply = s.auto_apply;
+        cfg.tts_enabled = s.tts_enabled;
+        cfg.cue_volume = s.cue_volume;
+        cfg.gpu_encoder_failed = s.gpu_encoder_failed;
+        cfg.video_encoder = s.video_encoder.clone();
+        cfg.smaller_files = s.smaller_files;
+        cfg.recordings_gb = s.recordings_gb;
+        cfg.record_games = s.record_games;
+        cfg.match_found_notify = s.match_found_notify;
+        cfg.close_to_tray = s.close_to_tray;
+        cfg.live_stats = s.live_stats;
+        cfg.mini_stats = s.mini_stats.clone();
+        cfg.mini_position = s.mini_position.clone();
+        cfg.mini_scale = Some(s.mini_scale);
+        cfg.mini_spot = s.mini_spot;
+        cfg.overlay_position = s.overlay_position.clone();
+        cfg.flash_key = s.flash_key.clone();
+        cfg.compare_rank = s.compare_rank.clone();
+        cfg.overlay_scale = s.overlay_scale;
+        cfg.overlay_sized = true;
+        cfg.overlay_opacity = s.overlay_opacity;
+        if let Some(puuid) = s.summoner_puuid.as_deref() {
+            cfg.set_lp_history(puuid, s.lp_history.clone());
+            cfg.set_goals(puuid, s.game_goal.clone(), s.goal_history.clone());
+            cfg.set_mistakes(puuid, s.mistake_history.clone());
+        }
+        // If puuid isn't known yet (rare: pre-connect save), don't touch lp buckets.
+    });
 }
 
 /// Summoner's Rift queues a goal is checked in: ranked solo/flex and the
@@ -188,6 +189,25 @@ fn set_match_history(s: &mut AppState, history: Vec<models::MatchHistoryEntry>) 
 /// one, and the game was then neither shown nor linked to its recording.
 fn after_game(phase: &str) -> bool {
     matches!(phase, "WaitingForStats" | "PreEndOfGame" | "EndOfGame")
+}
+
+/// Whether the client is in the game we have been following.
+fn same_game(live: &models::LiveGameState, game_id: i64) -> bool {
+    game_id > 0 && live.game_id == game_id && !live.allies.is_empty()
+}
+
+/// Champion select is over.
+fn forget_draft(s: &mut AppState) {
+    s.champion_id = None;
+    s.build = None;
+    s.build_alternatives = None;
+    s.team_items = None;
+    s.suggested_build = None;
+    s.build_picks = Default::default();
+    s.matchup = None;
+    s.counters.clear();
+    s.draft = None;
+    s.advice = None;
 }
 
 /// Whether the summary of the game that just ended is still to come. `waiting`:
@@ -678,6 +698,13 @@ fn set_item_prices(prices: std::collections::HashMap<i64, f64>) {
 #[tauri::command]
 async fn get_item_texts(patch: String) -> Result<std::collections::HashMap<i64, String>, String> {
     item_texts::get(data_dir().map(|d| d.join("item_texts.json")), &patch).await
+}
+
+/// An error in the page, which has no log of its own.
+#[tauri::command]
+fn log_ui_error(window: tauri::WebviewWindow, message: String) {
+    let text: String = message.chars().map(|c| if c.is_control() { ' ' } else { c }).take(1500).collect();
+    log::error!("the {} window: {text}", window.label());
 }
 
 /// How opening a recording went, for the log.
@@ -1541,6 +1568,22 @@ async fn poll_loop(
                         }
                     }
                 }
+                // Back in the same game, after a reconnect or a restart of the
+                // client: go on with what was followed so far. Reading it again
+                // would start the gold, the mistakes and the phases from zero.
+                let game_id = lcu::get_current_game_id(&creds).await.unwrap_or(0);
+                {
+                    let mut s = state.lock().await;
+                    if s.live_game.as_ref().is_some_and(|g| same_game(g, game_id)) {
+                        s.status = ConnectionStatus::InGame;
+                        forget_draft(&mut s);
+                        last_champion_id = 0;
+                        last_draft_hash = 0;
+                        let _ = app_handle.emit("app-state-changed", s.clone());
+                        log::info!("Back in the same game: going on with its data");
+                        continue;
+                    }
+                }
                 // Fetch live game info once on transition
                 match lcu::get_live_game(&creds, &me).await {
                     Ok(mut live) => {
@@ -1552,16 +1595,7 @@ async fn poll_loop(
                         s.live_game = Some(live);
                         roster_refetches = 0;
                         last_roster_refetch = Some(std::time::Instant::now());
-                        s.champion_id = None;
-                        s.build = None;
-                        s.build_alternatives = None;
-                        s.team_items = None;
-                        s.suggested_build = None;
-                        s.build_picks = Default::default();
-                        s.matchup = None;
-                        s.counters.clear();
-                        s.draft = None;
-                        s.advice = None;
+                        forget_draft(&mut s);
                         last_champion_id = 0;
                         last_draft_hash = 0;
                         let _ = app_handle.emit("app-state-changed", s.clone());
@@ -2158,6 +2192,25 @@ fn hide_cursor(app_handle: tauri::AppHandle) {
     let _ = app_handle;
 }
 
+/// How much room recordings may take. Counts from the end of the next game: a
+/// wrong click deletes nothing.
+#[tauri::command]
+async fn set_recordings_space(
+    gb: u32,
+    state: tauri::State<'_, SharedState>,
+    app_handle: tauri::AppHandle,
+) -> Result<(), String> {
+    if !recorder::SPACE_CHOICES.contains(&gb) {
+        return Err(format!("Not a choice: {gb} GB"));
+    }
+    let mut s = state.lock().await;
+    s.recordings_gb = gb;
+    recorder::SPACE_GB.store(gb, std::sync::atomic::Ordering::Relaxed);
+    let _ = app_handle.emit("app-state-changed", s.clone());
+    save_config(&app_handle, &s);
+    Ok(())
+}
+
 /// HEVC or H.264 for recordings on a Mac, from the next game on.
 #[tauri::command]
 async fn set_smaller_files(
@@ -2307,13 +2360,13 @@ async fn set_matchup_note(
     }
     let text: String = text.trim().chars().take(1000).collect();
     let key = matchups::note_key(champion_id, enemy_champion_id);
-    let mut cfg = config::load(&app_handle);
-    if text.is_empty() {
-        cfg.matchup_notes.remove(&key);
-    } else {
-        cfg.matchup_notes.insert(key, text);
-    }
-    config::save(&app_handle, &cfg);
+    let cfg = config::update(&app_handle, |cfg| {
+        if text.is_empty() {
+            cfg.matchup_notes.remove(&key);
+        } else {
+            cfg.matchup_notes.insert(key, text);
+        }
+    })?;
     Ok(cfg.matchup_notes)
 }
 
@@ -2479,8 +2532,16 @@ fn keep_overlay(window: &tauri::WebviewWindow, full: bool, position: &str, spot:
     let rect = |x: i32, y: i32, w: u32, h: u32, by: f64| Rect {
         x: f64::from(x) / by, y: f64::from(y) / by, w: f64::from(w) / by, h: f64::from(h) / by,
     };
+    // While AppKit has not yet noticed that a game changed the display, its
+    // windows land that much too high. Known beforehand, the overlay is right
+    // from the first frame, not only once it was seen beside its place.
+    #[cfg(target_os = "macos")]
+    let lag = overlay_macos::screen_lag();
+    #[cfg(not(target_os = "macos"))]
+    let lag = 0.0;
     let screen = rect(monitor.position().x, monitor.position().y, monitor.size().width, monitor.size().height, monitor.scale_factor());
     let now = rect(at.x, at.y, size.width, size.height, scale);
+    let now = Rect { y: now.y - lag, ..now };
     let wants = OVERLAY_SIZES.lock().unwrap_or_else(|e| e.into_inner())[usize::from(full)].unwrap_or((now.w, now.h));
     let target = overlay_place::target(position, spot, screen, wants);
     #[cfg(target_os = "macos")]
@@ -2493,7 +2554,7 @@ fn keep_overlay(window: &tauri::WebviewWindow, full: bool, position: &str, spot:
     let ask = k.keeper.next(target, now, real, settled);
     let new_screen = k.screen.replace(screen) != Some(screen);
     if new_screen || (ask.is_some() && settled && (2..=4).contains(&k.keeper.tries())) {
-        log::info!("Overlay place: screen {screen:?}, scale {scale}, wanted {target:?}, window {now:?}, drawn {real:?}, asked {ask:?}");
+        log::info!("Overlay place: screen {screen:?}, scale {scale}, wanted {target:?}, window {now:?}, drawn {real:?}, asked {ask:?}, lag {lag}");
     }
     let Some(r) = ask else { return };
     k.asked = Some(std::time::Instant::now());
@@ -2503,7 +2564,7 @@ fn keep_overlay(window: &tauri::WebviewWindow, full: bool, position: &str, spot:
             log::warn!("Failed to resize the overlay: {e}");
         }
     }
-    if let Err(e) = window.set_position(tauri::LogicalPosition::new(r.x, r.y)) {
+    if let Err(e) = window.set_position(tauri::LogicalPosition::new(r.x, r.y + lag)) {
         log::warn!("Failed to place the overlay: {e}");
     }
 }
@@ -2602,12 +2663,13 @@ async fn game_in_front() -> bool {
 /// What tells whether TAB is held. On macOS None without the Accessibility
 /// permission; the first call then makes macOS ask for it.
 fn keyboard() -> Option<device_query::DeviceState> {
-    match std::panic::catch_unwind(device_query::DeviceState::new) {
-        Ok(ds) => {
+    // `new` would panic without the permission, and that looks like a crash.
+    match device_query::DeviceState::checked_new() {
+        Some(ds) => {
             log::info!("Overlay keyboard listener active");
             Some(ds)
         }
-        Err(_) => {
+        None => {
             log::warn!("TAB overlay disabled: no Accessibility permission");
             None
         }
@@ -2714,7 +2776,12 @@ async fn overlay_loop(state: SharedState, app_handle: tauri::AppHandle) {
         }
         // The screen can change under it (League's fullscreen does that) and a
         // resize can be lost, so it is put right all the time it is up.
-        if want.is_some() && (shown.is_none() || placed.elapsed() >= std::time::Duration::from_millis(250)) {
+        // Right after a screen change macOS moves it once more: look oftener.
+        #[cfg(target_os = "macos")]
+        let place_every = if overlay_macos::screen_lags() { 50 } else { 250 };
+        #[cfg(not(target_os = "macos"))]
+        let place_every = 250;
+        if want.is_some() && (shown.is_none() || placed.elapsed() >= std::time::Duration::from_millis(place_every)) {
             placed = std::time::Instant::now();
             let s = state.lock().await;
             let _ = move_overlay(&app_handle, &s);
@@ -2785,11 +2852,51 @@ fn init_logging() {
     builder.init();
 }
 
+/// A crash in the app's own code goes to the log: a release build has no console,
+/// so it used to end a background loop without a trace.
+fn log_panics() {
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let thread = std::thread::current();
+        log::error!("CRASH in {}: {info}\n{}", thread.name().unwrap_or("a thread"), std::backtrace::Backtrace::force_capture());
+        before(info);
+    }));
+}
+
+/// Waits before a crashed loop starts again: 3 s, doubling to a minute while
+/// it keeps crashing.
+fn restart_delay(crashes: u32) -> std::time::Duration {
+    std::time::Duration::from_secs((3u64 << crashes.min(5)).min(60))
+}
+
+/// Runs a loop that should never end, and starts it again when it crashed.
+/// Without this, the window stayed on whatever it showed until a restart.
+async fn keep_running<F, Fut>(name: &'static str, delay: fn(u32) -> std::time::Duration, start: F)
+where
+    F: Fn() -> Fut,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    const LONG_RUN: std::time::Duration = std::time::Duration::from_secs(600);
+    let mut crashes = 0;
+    loop {
+        let began = std::time::Instant::now();
+        let Err(e) = tauri::async_runtime::spawn(start()).await else { return };
+        if began.elapsed() >= LONG_RUN {
+            crashes = 0;
+        }
+        let wait = delay(crashes);
+        crashes += 1;
+        log::error!("The {name} loop stopped ({e}); starting it again in {} s", wait.as_secs());
+        tokio::time::sleep(wait).await;
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Before the log, which creates the new folder.
     let moved = data_dir().map(|d| migrate::from_querylol(&d));
     init_logging();
+    log_panics();
     log::info!(
         "FogChamp {} (build {}, {})",
         env!("CARGO_PKG_VERSION"),
@@ -2816,10 +2923,8 @@ pub fn run() {
     let builder = builder.on_window_event(|window, event| {
         tray::on_window_event(window, event, |app| {
             // Say it once, ever: the app seems gone otherwise.
-            let mut cfg = config::load(app);
-            if !cfg.tray_hint_shown {
-                cfg.tray_hint_shown = true;
-                config::save(app, &cfg);
+            if !config::load(app).tray_hint_shown {
+                let _ = config::update(app, |cfg| cfg.tray_hint_shown = true);
                 notify(app, "FogChamp is still running", "Click its icon near the clock to open it, or right-click to quit.");
             }
         });
@@ -2868,6 +2973,8 @@ pub fn run() {
             set_cue_volume,
             set_video_encoder,
             set_smaller_files,
+            set_recordings_space,
+            log_ui_error,
             hide_cursor,
             set_record_games,
             list_recordings,
@@ -2913,6 +3020,8 @@ pub fn run() {
                 s.video_encoder = cfg.video_encoder;
                 s.smaller_files = cfg.smaller_files;
                 recorder::SMALLER_FILES.store(s.smaller_files, std::sync::atomic::Ordering::Relaxed);
+                s.recordings_gb = cfg.recordings_gb;
+                recorder::SPACE_GB.store(s.recordings_gb, std::sync::atomic::Ordering::Relaxed);
                 s.record_games = cfg.record_games;
                 s.match_found_notify = cfg.match_found_notify;
                 s.close_to_tray = cfg.close_to_tray;
@@ -2944,16 +3053,16 @@ pub fn run() {
             // Spawn auto-reconnect watcher
             let state_clone = Arc::clone(&*app.state::<SharedState>());
             let app_handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                watcher_loop(state_clone, app_handle).await;
-            });
+            tauri::async_runtime::spawn(keep_running("League", restart_delay, move || {
+                watcher_loop(Arc::clone(&state_clone), app_handle.clone())
+            }));
 
             // Spawn overlay keyboard listener (TAB hold-to-show)
             let overlay_state = Arc::clone(&*app.state::<SharedState>());
             let overlay_handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                overlay_loop(overlay_state, overlay_handle).await;
-            });
+            tauri::async_runtime::spawn(keep_running("overlay", restart_delay, move || {
+                overlay_loop(Arc::clone(&overlay_state), overlay_handle.clone())
+            }));
 
             Ok(())
         })
@@ -2979,6 +3088,29 @@ mod build_retry_tests {
 }
 
 #[cfg(test)]
+mod crash_tests {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::Arc;
+
+    #[test]
+    fn a_crashed_loop_starts_again() {
+        let runs = Arc::new(AtomicU32::new(0));
+        let seen = Arc::clone(&runs);
+        tauri::async_runtime::block_on(super::keep_running("test", |_| std::time::Duration::ZERO, move || {
+            let run = seen.fetch_add(1, Ordering::SeqCst);
+            async move { assert!(run >= 2, "crash on purpose") }
+        }));
+        assert_eq!(runs.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn it_waits_longer_while_it_keeps_crashing() {
+        let waits: Vec<u64> = (0..6).map(|n| super::restart_delay(n).as_secs()).collect();
+        assert_eq!(waits, [3, 6, 12, 24, 48, 60]);
+    }
+}
+
+#[cfg(test)]
 mod phase_tests {
     use super::{ConnectionStatus, StatsWait, DETAILS_AFTER, DETAILS_EVERY, DETAILS_TRIES};
 
@@ -2994,6 +3126,23 @@ mod phase_tests {
         assert!(!due(&ConnectionStatus::Connected, true, false));
         // The app was started on the client's post-game screen.
         assert!(due(&ConnectionStatus::Connected, false, false));
+    }
+
+    #[test]
+    fn only_the_same_game_goes_on() {
+        let live = |game_id: i64, allies: usize| -> crate::models::LiveGameState {
+            serde_json::from_value(serde_json::json!({
+                "game_id": game_id, "queue_name": "", "live_data": null, "recommended_build": null, "enemies": [],
+                "allies": vec![crate::models::LiveGamePlayer::default(); allies],
+            })).unwrap()
+        };
+        assert!(super::same_game(&live(7, 5), 7));
+        assert!(!super::same_game(&live(7, 5), 8));
+        // The client did not say which game, then or now.
+        assert!(!super::same_game(&live(0, 5), 0));
+        assert!(!super::same_game(&live(7, 5), 0));
+        // Nothing worth keeping.
+        assert!(!super::same_game(&live(7, 0), 7));
     }
 
     #[test]

@@ -14,7 +14,7 @@
 //! System Settings while the app has no access.
 
 use crate::overlay_place::Rect;
-use objc2_app_kit::{NSApplication, NSWindow, NSWindowCollectionBehavior, NSWindowOcclusionState};
+use objc2_app_kit::{NSApplication, NSScreen, NSWindow, NSWindowCollectionBehavior, NSWindowOcclusionState};
 use objc2_core_foundation::{CFDictionary, CFString, CGRect};
 use objc2_core_graphics::{kCGWindowBounds, CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -202,6 +202,26 @@ pub fn drawn_at(window: &tauri::WebviewWindow) -> Option<Rect> {
         CGRectMakeWithDictionaryRepresentation(Some(bounds), &mut r)
     };
     read.then_some(Rect { x: r.origin.x, y: r.origin.y, w: r.size.width, h: r.size.height })
+}
+
+/// Whether AppKit was behind when last asked; readable from any thread.
+static LAGS: AtomicBool = AtomicBool::new(false);
+
+/// How many points higher the display is than AppKit believes. It counts from
+/// the bottom of the screen and is told late when a fullscreen game changes the
+/// resolution, while Tauri counts with the real height: a window then lands
+/// this much too high. 0 when they agree. Main thread only.
+pub fn screen_lag() -> f64 {
+    let real = objc2_core_graphics::CGDisplayPixelsHigh(objc2_core_graphics::CGMainDisplayID()) as f64;
+    let lag = objc2::MainThreadMarker::new()
+        .and_then(|mtm| NSScreen::screens(mtm).firstObject())
+        .map_or(0.0, |s| real - s.frame().size.height);
+    LAGS.store(lag != 0.0, Ordering::Relaxed);
+    lag
+}
+
+pub fn screen_lags() -> bool {
+    LAGS.load(Ordering::Relaxed)
 }
 
 /// Hides the mouse until it moves.

@@ -1,0 +1,7 @@
+/* Fixed colours: the app's own styles may be what failed to load. */
+.crash { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; background: #0b0f16; color: #e8ebf0; font-family: Inter, system-ui, sans-serif; text-align: center; }
+.crash-drag { position: absolute; inset: 0 0 auto; height: 40px; }
+.crash h1 { margin: 0; font-size: 20px; }
+.crash p { margin: 0; max-width: 420px; color: #b8c0cc; font-size: 14px; line-height: 1.5; }
+.crash button { height: 40px; margin-top: 8px; padding: 0 20px; border: 0; border-radius: 8px; background: #c8aa6e; color: #0b0f16; font: inherit; font-weight: 700; cursor: pointer; }
+.crash button:focus-visible { outline: 2px solid #e8ebf0; outline-offset: 2px; }

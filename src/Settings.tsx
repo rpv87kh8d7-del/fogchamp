@@ -196,6 +196,13 @@ function Recording({ state, set }: { state: AppState; set: Set }) {
     <Group>
       <Toggle label="Record games" hint={`Keeps the last 10, about ${IS_MAC && !h264 ? "1.1" : "1.6"} GB each`}
         checked={state.record_games} onChange={() => set("set_record_games", { enabled: !state.record_games })} />
+      {state.record_games && (
+        <Row label="Space for recordings" hint="The oldest go when it is full. Ones you keep don't count">
+          <Select label="Space for recordings" value={String(state.recordings_gb ?? 15)}
+            options={[5, 10, 15, 20, 0].map(gb => ({ value: String(gb), label: gb ? `${gb} GB` : "No limit" }))}
+            onChange={v => set("set_recordings_space", { gb: Number(v) })} />
+        </Row>
+      )}
       {state.record_games && IS_MAC && (
         <Row label="Video format" hint={h264 ? "Bigger files that play almost everywhere" : "A third smaller. Clips may not play on older PCs"}>
           <Select label="Video format" value={h264 ? "h264" : "hevc"} options={[{ value: "hevc", label: "HEVC" }, { value: "h264", label: "H.264" }]}

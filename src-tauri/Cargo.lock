@@ -1185,7 +1185,7 @@ checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 
 [[package]]
 name = "fogchamp"
-version = "0.29.25"
+version = "0.29.26"
 dependencies = [
  "avassetwriter",
  "base64 0.22.1",
@@ -1197,6 +1197,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-core-foundation",
  "objc2-core-graphics",
+ "objc2-foundation",
  "reqwest 0.12.28",
  "screencapturekit",
  "serde",

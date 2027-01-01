@@ -927,8 +927,10 @@ function ClipBar({ rec, now, len, moment, champ, range, setRange }: {
 
 // ---------- library ----------
 
-export function RecordingsLibrary({ recordings, recordingOn, permission, onPermission, status, champions, iconUrl, onWatch }: {
+export function RecordingsLibrary({ recordings, spaceGb, recordingOn, permission, onPermission, status, champions, iconUrl, onWatch }: {
   recordings: Recording[]; recordingOn: boolean; permission: boolean; onPermission: () => void; status: RecordingStatus;
+  /** Room for recent recordings in GB, 0 for no limit. */
+  spaceGb: number;
   champions: ChampionMap; iconUrl: (key: string) => string;
   onWatch: (rec: Recording, at?: number) => void;
 }) {
@@ -940,7 +942,9 @@ export function RecordingsLibrary({ recordings, recordingOn, permission, onPermi
   const keptBytes = sum(kept), recentBytes = sum(recent);
   // Scale the bar to what the rotation can grow to, so it reads as headroom.
   const perGame = recent.length ? recentBytes / recent.length : 1.6e9;
-  const scale = Math.max(keptBytes + perGame * KEEP_RECENT, keptBytes + recentBytes, 1);
+  const tenGames = perGame * KEEP_RECENT, space = spaceGb * 1e9;
+  const limited = space > 0 && space < tenGames;
+  const scale = Math.max(keptBytes + (limited ? space : tenGames), keptBytes + recentBytes, 1);
   const list = tab === "kept" ? kept : recordings;
   const shown = expanded ? list : list.slice(0, 8);
 
@@ -973,7 +977,7 @@ export function RecordingsLibrary({ recordings, recordingOn, permission, onPermi
       <div className="rec-storage">
         <div className="rec-storage-top">
           <span className="rec-storage-used">{fmtSize(keptBytes + recentBytes)} used</span>
-          <span className="rec-storage-cap">Up to ~{fmtSize(scale)} with {KEEP_RECENT} recent games</span>
+          <span className="rec-storage-cap">{limited ? `Recent games get up to ${spaceGb} GB` : `Up to ~${fmtSize(scale)} with ${KEEP_RECENT} recent games`}</span>
         </div>
         <div className="rec-storage-bar">
           <span className="rec-storage-kept" style={{ width: `${(keptBytes / scale) * 100}%` }} />
