@@ -187,21 +187,22 @@
 .is-full .rec-bottom::before { transition: opacity .25s ease; }
 .is-idle :is(.rec-player-head, .rec-review, .rec-side, .rec-controls, .rec-clip), .is-idle .rec-bottom::before { opacity: 0; transition-duration: .6s; }
 .is-idle .rec-chrome > *, .is-idle .rec-side { pointer-events: none; }
-/* The gold lead stays below the picture with its moments, over the whole height
-   of the strip kept free there. It is the timeline, which grows back over the
+/* The gold lead stays below the picture with its moments, in the strip
+   kept free there. It is the timeline, which grows back over the
    picture when the mouse moves. */
-.is-full.has-gold .rec-stage { bottom: 56px; }
+.is-full.has-gold .rec-stage { bottom: 80px; }
 .is-full .rec-bottom { transition: padding .3s ease; }
 .is-idle .rec-bottom { padding-bottom: 0; }
 .is-full .rec-timeline { order: 1; }
 .is-full .rec-track { transition: height .3s ease; }
 .is-full .rec-gold { transition: height .3s ease, bottom .3s ease; }
 .is-full .rec-axis { height: 15px; transition: opacity .25s ease, height .3s ease, margin .3s ease; }
-.is-idle .rec-track { height: 56px; border-color: transparent; border-radius: 0; }
-.is-idle .rec-gold { height: 100%; bottom: 0; }
-/* Objectives get the row at the bottom: in a fight they would cover the kills. */
+.is-idle .rec-track { height: 80px; border-color: transparent; border-radius: 0; }
+/* The curve has the middle to itself: on it, its line ran through the markers.
+   Objectives go below it, where they cannot cover the kills of a fight. */
+.is-idle .rec-gold { height: 34px; bottom: 18px; }
 .is-full .rec-track-mk { transition: top .3s ease, scale .15s ease; }
-.is-idle .rec-track-mk:is(.rec-mk-obj, .rec-mk-obj-enemy) { top: 46px; }
+.is-idle .rec-track-mk:is(.rec-mk-obj, .rec-mk-obj-enemy) { top: 71px; }
 .is-idle .rec-axis { height: 0; margin-top: -6px; opacity: 0; overflow: hidden; }
 .is-idle :is(.rec-track-lane, .rec-review-band, .rec-clip-band, .rec-gold-label) { opacity: 0; transition-duration: .6s; }
 .rec-player.is-idle:not(.has-gold) .rec-timeline { opacity: 0; }
