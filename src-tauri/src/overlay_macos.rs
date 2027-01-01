@@ -1,8 +1,13 @@
 //! The overlay window on macOS. Tauri's own `always on top` is not enough there:
 //! League's fullscreen captures the whole display, and macOS puts a shield over
-//! every other window. So the window sits just above that shield, may join every
-//! Space, and the app counts as an accessory (no Dock icon) while a game is on.
-//! Confirmed by a user's log: level 1000 was covered, this one is on screen.
+//! every other window. So the window sits just above that shield and may join
+//! every Space. Confirmed by a user's log: level 1000 was covered, this one is
+//! on screen.
+//!
+//! A game in a fullscreen Space of its own (the green button) is another matter:
+//! only an accessory app may draw over that. Being one costs the Dock icon and
+//! Cmd-Tab and hides the main window, so the app turns into one only when
+//! `check` finds the overlay covered.
 //!
 //! The TAB key can only be read with the Accessibility permission. macOS ties
 //! that to the app's signature: with one that changes, the switch may look on in
@@ -45,50 +50,45 @@ fn with_window(app: &AppHandle, f: impl FnOnce(&NSWindow) + Send + 'static) {
     });
 }
 
-/// A game starts or is over. As an accessory the app has no Dock icon, so the
-/// menu bar gets one meanwhile.
-///
-/// macOS hides an app's windows when it turns into an accessory, unless they
-/// say they cannot be hidden: the app looked closed while the overlay and the
-/// recording went on. That holds during the game, and `keep_main` looks after.
+/// The overlay was covered without it: an accessory in the next games too, until
+/// the app is closed.
+static ACCESSORY: AtomicBool = AtomicBool::new(false);
+/// A game with the overlay is on.
+static PLAYING: AtomicBool = AtomicBool::new(false);
+
+/// A game starts or is over.
 pub fn game(app: &AppHandle, on: bool) {
+    PLAYING.store(on, Ordering::Relaxed);
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
-        let app = handle;
+        let state = main_state(&handle);
+        log::info!("Game {}: main window {state:?}", if on { "on" } else { "over" });
+        // Open at the start stays so, even if macOS took it away in between.
+        let open = state.is_some_and(|s| s.visible && !s.minimised);
+        MAIN_OPEN.store(open || (!on && MAIN_OPEN.load(Ordering::Relaxed)), Ordering::Relaxed);
         if on {
             COVERED.store(0, Ordering::Relaxed);
+            with_window_now(&handle, "overlay", raise);
         }
-        let open = with_window_now(&app, "main", |w| {
-            if on {
-                w.setCanHide(false);
-            }
-            w.isVisible()
-        }).unwrap_or(false);
-        MAIN_OPEN.store(open || (!on && MAIN_OPEN.load(Ordering::Relaxed)), Ordering::Relaxed);
-        with_window_now(&app, "overlay", |w| {
-            w.setCanHide(false);
-            if on {
-                raise(w);
-            }
-        });
-        let policy = if on { ActivationPolicy::Accessory } else { ActivationPolicy::Regular };
-        if let Err(e) = app.set_activation_policy(policy) {
-            log::warn!("Overlay: could not change the activation policy: {e}");
-        }
-        crate::tray::set_visible(&app, on);
-        if !on {
-            with_window_now(&app, "main", |w| w.setCanHide(true));
-        }
-        log::info!("Game {}: main window open: {open}", if on { "on" } else { "over" });
-    });
-    // The switch works a moment later.
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        for ms in [500, 1500] {
-            tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
-            keep_main(&app);
+        if ACCESSORY.load(Ordering::Relaxed) {
+            be_accessory(&handle, on);
         }
     });
+    keep_main(app);
+}
+
+/// Turns the app into an accessory or back into one with a Dock icon; the menu
+/// bar has an icon meanwhile. macOS hides an app's windows when it becomes an
+/// accessory, unless they say they cannot be hidden. Main thread only.
+fn be_accessory(app: &AppHandle, on: bool) {
+    with_window_now(app, "overlay", |w| w.setCanHide(false));
+    with_window_now(app, "main", |w| w.setCanHide(!on));
+    let policy = if on { ActivationPolicy::Accessory } else { ActivationPolicy::Regular };
+    if let Err(e) = app.set_activation_policy(policy) {
+        log::warn!("Overlay: could not change the activation policy: {e}");
+    }
+    crate::tray::set_visible(app, on);
+    log::info!("Overlay: the app is {}", if on { "an accessory" } else { "a regular one again" });
 }
 
 /// Whether the main window was open when the game started or ended.
@@ -99,24 +99,58 @@ pub fn main_closed() {
     MAIN_OPEN.store(false, Ordering::Relaxed);
 }
 
-/// Brings the main window back if the switch took it away. It stays behind the
-/// window in use, and the game keeps the keyboard.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct MainState {
+    visible: bool,
+    minimised: bool,
+    app_hidden: bool,
+    this_space: bool,
+}
+
+/// How the main window is right now. Main thread only.
+fn main_state(app: &AppHandle) -> Option<MainState> {
+    let app_hidden = NSApplication::sharedApplication(objc2::MainThreadMarker::new()?).isHidden();
+    with_window_now(app, "main", |w| MainState {
+        visible: w.isVisible(),
+        minimised: w.isMiniaturized(),
+        app_hidden,
+        this_space: w.isOnActiveSpace(),
+    })
+}
+
+/// Looks at the main window in the first seconds after a game starts or ends and
+/// after the app changed its kind, and brings it back if it went away without
+/// the user closing it. It stays behind the window in use, and the game keeps
+/// the keyboard. Every change is logged.
 fn keep_main(app: &AppHandle) {
-    let handle = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        let Some(mtm) = objc2::MainThreadMarker::new() else { return };
-        if !MAIN_OPEN.load(Ordering::Relaxed) {
-            return;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        for ms in [500, 1500, 3000, 5000] {
+            tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || look_at_main(&handle));
         }
-        with_window_now(&handle, "main", |w| {
-            let ns_app = NSApplication::sharedApplication(mtm);
-            if w.isMiniaturized() || (w.isVisible() && !ns_app.isHidden()) {
-                return;
-            }
-            log::warn!("macOS hid the main window (app hidden: {}): showing it again", ns_app.isHidden());
-            ns_app.unhideWithoutActivation();
-            w.orderFront(None);
-        });
+    });
+}
+
+fn look_at_main(app: &AppHandle) {
+    static LAST: std::sync::Mutex<Option<MainState>> = std::sync::Mutex::new(None);
+    let Some(now) = main_state(app) else { return };
+    if LAST.lock().unwrap_or_else(|e| e.into_inner()).replace(now) != Some(now) {
+        log::info!("Main window: {now:?}");
+    }
+    if !MAIN_OPEN.load(Ordering::Relaxed) || (now.visible && !now.minimised && !now.app_hidden) {
+        return;
+    }
+    log::warn!("The main window went away by itself: showing it again");
+    if let Some(mtm) = objc2::MainThreadMarker::new() {
+        NSApplication::sharedApplication(mtm).unhideWithoutActivation();
+    }
+    with_window_now(app, "main", |w| {
+        if now.minimised {
+            w.deminiaturize(None);
+        }
+        w.orderFront(None);
     });
 }
 
@@ -201,6 +235,7 @@ fn display_captured() -> Option<bool> {
 /// or after the last call. Logs whether it is, and brings it forward again if
 /// not. `done` is set when there is nothing left to do this game.
 pub fn check(app: &AppHandle, done: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+    let handle = app.clone();
     with_window(app, move |w| {
         let seen = w.occlusionState().contains(NSWindowOcclusionState::Visible) && w.isOnActiveSpace();
         log::info!(
@@ -211,9 +246,17 @@ pub fn check(app: &AppHandle, done: std::sync::Arc<std::sync::atomic::AtomicBool
             display_captured(),
             w.isVisible(),
         );
-        if seen || COVERED.fetch_add(1, Ordering::Relaxed) >= 2 {
+        let before = COVERED.fetch_add(u8::from(!seen), Ordering::Relaxed);
+        if seen || before >= 3 {
             done.store(true, Ordering::Relaxed);
             return;
+        }
+        // Above a captured display its level is enough, once the shield is up.
+        // Otherwise, or if that did not help, only an accessory gets there.
+        let level_should_do = display_captured() == Some(true) && before == 0;
+        if !level_should_do && PLAYING.load(Ordering::Relaxed) && !ACCESSORY.swap(true, Ordering::Relaxed) {
+            be_accessory(&handle, true);
+            keep_main(&handle);
         }
         raise(w);
         w.orderOut(None);

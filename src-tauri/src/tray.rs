@@ -4,8 +4,8 @@
 //! Closing used to leave the app running with no window to bring back: the
 //! hidden overlay window kept it alive. Now the window is hidden. On Windows the
 //! icon brings it back, or, with the setting off, the app really quits. On a Mac
-//! the Dock icon does, and during a game, when there is none (overlay_macos.rs),
-//! the icon in the menu bar.
+//! the Dock icon does, and while there is none (overlay_macos.rs), the icon in
+//! the menu bar.
 
 #[cfg(target_os = "windows")]
 use std::sync::atomic::{AtomicBool, Ordering};
