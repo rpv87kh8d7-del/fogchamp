@@ -844,6 +844,10 @@ pub struct AramBenchChampion {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LiveGameState {
+    /// 0 when the client did not say. Finds the game in match history when it
+    /// has no stats afterwards.
+    #[serde(default)]
+    pub game_id: i64,
     /// Kept so post-game code still knows the queue if the gameflow
     /// session has already dropped it at EndOfGame.
     #[serde(default)]

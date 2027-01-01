@@ -190,6 +190,79 @@ fn after_game(phase: &str) -> bool {
     matches!(phase, "WaitingForStats" | "PreEndOfGame" | "EndOfGame")
 }
 
+/// Whether the summary of the game that just ended is still to come. `waiting`:
+/// its live data has not been used yet. That counts also while an older match
+/// is open or after Back from one, or the game would never be taken in.
+fn summary_due(status: &ConnectionStatus, dismissed: bool, waiting: bool) -> bool {
+    waiting || (*status != ConnectionStatus::PostGame && !dismissed)
+}
+
+/// The client usually has its stats within seconds of the end of a game, but
+/// has been seen to answer 404 for as long as its post-game screen was open.
+/// After this long the game is read from match history instead.
+const DETAILS_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
+const DETAILS_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+/// Some games are never there (TFT).
+const DETAILS_TRIES: u32 = 30;
+/// A recording does not wait longer than this for the result of its game.
+const RECORDING_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The wait for the stats of one finished game.
+struct StatsWait {
+    since: std::time::Instant,
+    failures: u32,
+    details_tries: u32,
+    details_at: Option<std::time::Instant>,
+}
+
+impl StatsWait {
+    fn new() -> Self {
+        StatsWait { since: std::time::Instant::now(), failures: 0, details_tries: 0, details_at: None }
+    }
+
+    /// Whether to look in match history at `now`.
+    fn details_due(&self, now: std::time::Instant) -> bool {
+        now.duration_since(self.since) >= DETAILS_AFTER
+            && self.details_tries < DETAILS_TRIES
+            && self.details_at.is_none_or(|t| now.duration_since(t) >= DETAILS_EVERY)
+    }
+
+    /// The stats of the game that just ended: the client's own, else those in
+    /// match history once the client has had its time.
+    async fn stats(&mut self, creds: &models::LcuCredentials, live_game_id: i64) -> Option<models::PostGameStats> {
+        match lcu::get_end_of_game_stats(creds).await {
+            Ok(stats) => return Some(stats),
+            Err(e) => {
+                // Asked every second: not a line for each.
+                if self.failures % 30 == 0 {
+                    log::warn!("Failed to fetch post-game stats: {}", e);
+                }
+                self.failures += 1;
+            }
+        }
+        let now = std::time::Instant::now();
+        if !self.details_due(now) {
+            return None;
+        }
+        self.details_at = Some(now);
+        self.details_tries += 1;
+        let id = if live_game_id > 0 { live_game_id } else { lcu::get_current_game_id(creds).await? };
+        match lcu::get_match_details(creds, id).await {
+            Ok(stats) if stats.game_id == id && stats.teams.iter().any(|t| !t.players.is_empty()) => {
+                log::info!("Post-game stats taken from match history: game {id}, try {}", self.details_tries);
+                Some(stats)
+            }
+            Ok(_) => None,
+            Err(e) => {
+                if self.details_tries == 1 || self.details_tries == DETAILS_TRIES {
+                    log::info!("Game {id} is not in match history (try {}): {e}", self.details_tries);
+                }
+                None
+            }
+        }
+    }
+}
+
 /// Links recordings without a game to theirs once match history is in
 /// (recorder::relink), off the poll loop.
 fn relink_recordings(app: &tauri::AppHandle, history: &[models::MatchHistoryEntry]) {
@@ -379,6 +452,16 @@ fn recording_info(s: &AppState, post: Option<&models::PostGameStats>) -> recorde
     info
 }
 
+/// The same for a game whose stats never came. It gets its game id only with a
+/// known result: without one, `recorder::relink` fills in both later.
+fn recording_info_without_stats(s: &AppState) -> recorder::GameInfo {
+    let mut info = recording_info(s, None);
+    if info.win.is_some() {
+        info.game_id = s.live_game.as_ref().map_or(0, |g| g.game_id);
+    }
+    info
+}
+
 /// The local player's mistakes from the live game's trace and its death
 /// events. Computed here, in Rust, when the game ends: the trace never leaves
 /// the backend, and the result is stored in both `PostGameStats` and the
@@ -521,6 +604,26 @@ fn finish_recording(rec: &recorder::SharedRecorder, app: &tauri::AppHandle, info
             let _ = app.emit("recordings-changed", ());
         }
     });
+}
+
+/// Ends the recording of a game that is over while the client is closed: then
+/// no poll loop is there to do it. The client can also restart during a game, so
+/// the game itself is asked, and has to stay silent `GAME_GONE` times in a row.
+async fn close_recording_without_client(silent: &mut u32, state: &SharedState, app: &tauri::AppHandle) {
+    const GAME_GONE: u32 = 3;
+    let rec = app.state::<recorder::SharedRecorder>().inner().clone();
+    if !recorder::is_recording(&rec) || lcu::fetch_live_data().await.is_ok() {
+        *silent = 0;
+        return;
+    }
+    *silent += 1;
+    if *silent >= GAME_GONE {
+        *silent = 0;
+        log::info!("recording: the client is closed and the game is over");
+        let info = recording_info_without_stats(&*state.lock().await);
+        finish_recording(&rec, app, info);
+        recorder::reset_game(&rec);
+    }
 }
 
 #[tauri::command]
@@ -681,6 +784,7 @@ async fn set_region(
 async fn watcher_loop(state: SharedState, app_handle: tauri::AppHandle) {
     loop {
         // Phase 1: Wait for LCU to become available
+        let mut silent = 0;
         let creds = loop {
             if let Some(creds) = lcu::read_lockfile() {
                 if let Ok(summoner) = lcu::get_current_summoner(&creds).await {
@@ -731,6 +835,7 @@ async fn watcher_loop(state: SharedState, app_handle: tauri::AppHandle) {
                     break creds;
                 }
             }
+            close_recording_without_client(&mut silent, &state, &app_handle).await;
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
         };
 
@@ -978,6 +1083,8 @@ async fn poll_loop(
     // declined check followed by a new one notifies again.
     let mut ready_check_notified = false;
     let mut failed_polls: u32 = 0;
+    // Set from the end of a game until its stats are in.
+    let mut stats_wait: Option<StatsWait> = None;
 
     loop {
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
@@ -1015,6 +1122,7 @@ async fn poll_loop(
         // Back from the summary holds only while the client stays on its
         // post-game screen; the next game's summary opens as usual.
         if !after_game(&phase) {
+            stats_wait = None;
             let mut s = state.lock().await;
             if s.post_game_dismissed {
                 s.post_game_dismissed = false;
@@ -1032,7 +1140,7 @@ async fn poll_loop(
         );
         if !in_game {
             if recorder::is_recording(&rec) {
-                let info = recording_info(&*state.lock().await, None);
+                let info = recording_info_without_stats(&*state.lock().await);
                 finish_recording(&rec, &app_handle, info);
             }
             recorder::reset_game(&rec);
@@ -1533,14 +1641,16 @@ async fn poll_loop(
             }
         } else if after_game(&phase) {
             // Nothing below holds the lock while it waits for the client.
-            let opening = {
+            let (opening, live_game_id) = {
                 let s = state.lock().await;
-                s.status != ConnectionStatus::PostGame && !s.post_game_dismissed
+                (summary_due(&s.status, s.post_game_dismissed, s.live_game.is_some()),
+                 s.live_game.as_ref().map_or(0, |g| g.game_id))
             };
             if opening {
                 // Transition into post-game: fetch stats once
-                match lcu::get_end_of_game_stats(&creds).await {
-                    Ok(mut stats) => {
+                let wait = stats_wait.get_or_insert_with(StatsWait::new);
+                match wait.stats(&creds, live_game_id).await {
+                    Some(mut stats) => {
                         let s = state.lock().await;
                         // Compute phase stats and gold timeline from live game snapshots
                         let start_ranks = s.live_game.as_ref().and_then(|g| start_ranks::from_live(g, &stats));
@@ -1551,7 +1661,8 @@ async fn poll_loop(
                                     for team in &mut stats.teams {
                                         for player in &mut team.players {
                                             let phases = lcu::compute_phase_stats(&live_data.snapshots, &player.summoner_name);
-                                            if !phases.is_empty() {
+                                            // Match history has its own, with real gold.
+                                            if !phases.is_empty() && player.phase_stats.is_empty() {
                                                 player.phase_stats = phases;
                                             }
                                         }
@@ -1564,8 +1675,10 @@ async fn poll_loop(
                                         .map(|p| (p.summoner_name.clone(), p.champion_id))
                                         .collect();
                                     let (timeline, deaths) = lcu::compute_gold_timeline(&live_data.snapshots, &ally_names, &enemy_names, &champions);
-                                    stats.gold_timeline = timeline;
-                                    stats.death_events = deaths;
+                                    if stats.gold_timeline.is_empty() {
+                                        stats.gold_timeline = timeline;
+                                        stats.death_events = deaths;
+                                    }
                                 }
                             }
                         }
@@ -1594,7 +1707,8 @@ async fn poll_loop(
                         }
                         let current_queue = lcu::get_current_queue(&creds).await.map(|q| q.id).unwrap_or(0);
                         let mut s = state.lock().await;
-                        s.status = ConnectionStatus::PostGame;
+                        // An older match the player has open stays on screen.
+                        let browsing = s.status == ConnectionStatus::PostGame && s.viewing_past_match;
                         stats.mistakes = detect_mistakes(&s);
                         timeline_backfill_tries = 0;
                         // The queue comes from the gameflow session, falling back
@@ -1631,7 +1745,12 @@ async fn poll_loop(
                             let info = recording_info(&s, Some(&stats));
                             finish_recording(&rec, &app_handle, info);
                         }
-                        s.post_game = Some(stats);
+                        if !browsing {
+                            s.status = ConnectionStatus::PostGame;
+                            s.viewing_past_match = false;
+                            s.post_game = Some(stats);
+                        }
+                        stats_wait = None;
                         s.live_game = None; // Clean up after consuming snapshots
                         s.champion_id = None;
                         s.build = None;
@@ -1648,7 +1767,13 @@ async fn poll_loop(
                         let _ = app_handle.emit("app-state-changed", s.clone());
                         log::info!("Post-game stats loaded");
                     }
-                    Err(e) => log::warn!("Failed to fetch post-game stats: {}", e),
+                    None => {
+                        if wait.since.elapsed() >= RECORDING_WAIT && recorder::is_recording(&rec) {
+                            log::warn!("recording: saved without the game's stats, which have not come");
+                            let info = recording_info_without_stats(&*state.lock().await);
+                            finish_recording(&rec, &app_handle, info);
+                        }
+                    }
                 }
             } else {
                 // Already in post-game. Retry until the LCU has indexed the
@@ -2855,6 +2980,35 @@ mod build_retry_tests {
 
 #[cfg(test)]
 mod phase_tests {
+    use super::{ConnectionStatus, StatsWait, DETAILS_AFTER, DETAILS_EVERY, DETAILS_TRIES};
+
+    #[test]
+    fn a_game_is_taken_in_whatever_is_on_screen() {
+        let due = super::summary_due;
+        // As it ends, and with an older match open or left while waiting.
+        assert!(due(&ConnectionStatus::InGame, false, true));
+        assert!(due(&ConnectionStatus::PostGame, false, true));
+        assert!(due(&ConnectionStatus::Connected, true, true));
+        // Once: not again on its own summary, nor after Back.
+        assert!(!due(&ConnectionStatus::PostGame, false, false));
+        assert!(!due(&ConnectionStatus::Connected, true, false));
+        // The app was started on the client's post-game screen.
+        assert!(due(&ConnectionStatus::Connected, false, false));
+    }
+
+    #[test]
+    fn match_history_is_asked_only_after_the_client_had_its_time() {
+        let mut w = StatsWait::new();
+        let start = w.since;
+        assert!(!w.details_due(start));
+        assert!(w.details_due(start + DETAILS_AFTER));
+        w.details_at = Some(start + DETAILS_AFTER);
+        assert!(!w.details_due(start + DETAILS_AFTER + DETAILS_EVERY / 2));
+        assert!(w.details_due(start + DETAILS_AFTER + DETAILS_EVERY));
+        w.details_tries = DETAILS_TRIES;
+        assert!(!w.details_due(start + DETAILS_AFTER + DETAILS_EVERY * 10));
+    }
+
     #[test]
     fn a_game_can_end_on_the_honor_screen() {
         // As in a client's log: Reconnect, WaitingForStats 0.1 s, PreEndOfGame 25 s, None.

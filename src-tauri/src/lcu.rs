@@ -2031,6 +2031,21 @@ pub async fn get_current_queue(creds: &LcuCredentials) -> Result<QueueInfo, Stri
     Ok(QueueInfo::of(&raw))
 }
 
+/// The game in the client's gameflow session, 0 without one.
+fn session_game_id(raw: &serde_json::Value) -> i64 {
+    raw.pointer("/gameData/gameId").and_then(|v| v.as_i64()).unwrap_or(0)
+}
+
+/// The same, asked now: for an app that was started after the game.
+pub async fn get_current_game_id(creds: &LcuCredentials) -> Option<i64> {
+    let resp = lcu_client()
+        .get(lcu_url(creds, "/lol-gameflow/v1/session"))
+        .header("Authorization", auth_header(&creds.password))
+        .send().await.ok()?;
+    let raw: serde_json::Value = resp.json().await.ok()?;
+    Some(session_game_id(&raw)).filter(|id| *id > 0)
+}
+
 /// Get live game session info (players in current game).
 /// Who you are, as known when the game starts. Any of it can be missing: the
 /// client has been seen to report no summoner id or name right after it
@@ -2329,7 +2344,7 @@ pub async fn get_live_game(creds: &LcuCredentials, me: &LocalIdentity) -> Result
     }
 
     info!("Live game: {} allies, {} enemies with ranks", allies.len(), enemies.len());
-    Ok(LiveGameState { queue_id: queue.id, queue_name, has_lanes, allies, enemies, live_data: None, recommended_build: None, recommended_alternatives: None, gold_earned: 0.0, gold_seen: None })
+    Ok(LiveGameState { game_id: session_game_id(&raw), queue_id: queue.id, queue_name, has_lanes, allies, enemies, live_data: None, recommended_build: None, recommended_alternatives: None, gold_earned: 0.0, gold_seen: None })
 }
 
 // ============================================================
@@ -3329,7 +3344,7 @@ mod live_data_tests {
     }
 
     fn game(allies: Vec<LiveGamePlayer>, enemies: Vec<LiveGamePlayer>) -> LiveGameState {
-        LiveGameState { queue_id: 420, queue_name: "Ranked".into(), has_lanes: true, allies, enemies, live_data: None, recommended_build: None, recommended_alternatives: None, gold_earned: 0.0, gold_seen: None }
+        LiveGameState { game_id: 1, queue_id: 420, queue_name: "Ranked".into(), has_lanes: true, allies, enemies, live_data: None, recommended_build: None, recommended_alternatives: None, gold_earned: 0.0, gold_seen: None }
     }
 
     fn answer(time: f64) -> serde_json::Value {
