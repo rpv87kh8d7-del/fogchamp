@@ -1,63 +1,128 @@
-<img src="src-tauri/icons/icon.png" width="96" alt="FogChamp logo">
+<p align="center">
+  <img src="src-tauri/icons/icon.png" alt="FogChamp logo" width="112" />
+</p>
 
-# FogChamp
+<h1 align="center">FogChamp</h1>
 
-> **Fork** of [ishtartec/query-lol-desktop](https://github.com/ishtartec/query-lol-desktop) (QueryLoL, forked from v0.28.0; MIT). Called FogChamp since 0.29.0. The changes are listed first; the rest of this README describes the app as a whole.
+<p align="center">
+  A League of Legends companion for Windows and macOS.<br/>
+  It sets up your build, records your game, and shows you what to work on next.
+</p>
 
-<img src="screenshots/home.png" width="760" alt="Home: today's games, the goal for the next game, the LP graph, recent games with the opponent, and your numbers against the average of your rank">
+<p align="center">
+  <a href="#download--install">Download</a> ·
+  <a href="#what-it-does">What it does</a> ·
+  <a href="#what-is-different-from-querylol">Changes from the original</a> ·
+  <a href="#privacy">Privacy</a> ·
+  <a href="#build-it-yourself">Build it yourself</a>
+</p>
 
-<img src="screenshots/recording.png" width="760" alt="A recorded game: the video, the gold lead below it with kills, deaths, objectives and mistakes marked, and the list of key moments to jump to">
+![Home: today's games, the goal for the next game, the LP graph, a recurring mistake and recent games](screenshots/home.png)
 
-| Champion select | Match history |
+## The idea
+
+Most companion apps help you until the game starts. FogChamp is built around what happens between your games:
+
+1. **Prepare.** Runes, spells and items are in the client when you lock in, adjusted to your lane opponent.
+2. **Play.** The app keeps quiet. Hold TAB for your build, your goal and the objective timers.
+3. **Review.** The game is recorded, and every kill, death and mistake is one click away in the video.
+4. **Improve.** One goal for the next game, and a reminder of the mistake you keep making.
+
+It is built with Tauri (Rust) and React: a small app, with no Overwolf, no Electron, no ads and no account.
+
+FogChamp is a fork of [QueryLoL](https://github.com/ishtartec/query-lol-desktop) by ishtartec, which laid the foundation. See [what is different](#what-is-different-from-querylol).
+
+## What it does
+
+### Champion select
+
+![Champion select: build options with win rates, the lane plan and both teams](screenshots/champ-select.png)
+
+- **Your build, applied for you.** Runes, summoner spells, skill order and an item set from OP.GG. Up to three options for each part, with win rate, games and pick rate; click one to use it instead.
+- **Adjusted to your opponent.** In top, jungle and mid, the build changes where players clearly build differently in that matchup.
+- **Lane plan.** What to do at each level, tips about range and cooldowns, your own record in the matchup, and a note you can write for next time.
+- **Draft help.** Pick and ban suggestions, strengths and gaps in both teams, and items against the enemy team. In ARAM, the bench sorted by win rate.
+
+The app never picks, bans or accepts a game by itself.
+
+### In game
+
+![The TAB overlay during a game: kills, gold in items, build, skill order, goal and the next objective](screenshots/overlay.jpg)
+
+- **TAB overlay.** Gold in items per lane, your build and skill order, your matchup note, your goal and the next objectives.
+- **Small stats box.** Your own numbers on screen all the time, if you want it. You choose which ones, where and how big.
+- **Voice cues.** Optional: a voice says when an objective is about to spawn.
+
+### After the game
+
+![Post-game: score, placement, recording, best plays, comparison with the lane opponent, scoreboard and mistakes](screenshots/post-game.jpg)
+
+- **Score and placement.** Every player is measured against what is normal for the role and placed 1st to 10th. All of it comes from [one model](src/postgameScore.ts) that you can read.
+- **You against your lane opponent** in combat, farming, vision and survival, plus numbers by game phase, damage dealt and taken, and the gold lead.
+- **Mistakes to review.** Only things that can be checked, such as dying with over 1,300 gold unspent or dying again right after respawning.
+- **Copy for Claude.** Copies the game as text with a question, to paste into an AI of your choice. Other players appear by champion only.
+
+### Recordings
+
+![The recording player: video, gold lead with markers, key moments and clip export](screenshots/recording.jpg)
+
+- **Automatic.** Turn on *Record games* and every game is recorded on the graphics card, with the game's sound.
+- **Jump to what matters.** Kills, deaths, objectives and mistakes are marked on the gold lead. Or press *Review* to see only the good plays and the mistakes.
+- **Clips.** Mark a start and an end and save an MP4 to Downloads, at once and in full quality.
+- **Under control.** The last 10 games are kept, within a size you choose (15 GB to begin with). Games you mark with *Keep* are never deleted.
+
+In fullscreen the controls fade while you watch:
+
+![The recording player in fullscreen, with the gold lead and markers below the video](screenshots/recording-full.jpg)
+
+### Between games
+
+![Match history: recordings on top, then games with opponent, items, placement and LP](screenshots/match-history.jpg)
+
+- **One goal at a time**, such as five deaths or fewer, checked after each ranked or normal game.
+- **Your recurring mistake**, with a button that plays it from your recordings.
+- **Your LP, champions and rank average.** An LP graph, which champions to play, practise or drop, and your numbers against the measured average of your rank.
+- **Match history** with lane opponent, items, placement, LP won or lost, and the recording.
+
+Home works without the client running too, with a button that starts League.
+
+<sub>The player and the games in these pictures are made up. The pictures of the game itself are from real recordings.</sub>
+
+## What is different from QueryLoL
+
+FogChamp started from QueryLoL 0.28.0. The automatic builds, drafting tools, TAB overlay, post-game screen and recording were there already. This is what has changed.
+
+### New
+
+| | |
 |---|---|
-| <img src="screenshots/champ-select.png" width="420" alt="Champion select: runes, items, spells and skill order with win rate, games and pick rate, and the plan for your lane"> | <img src="screenshots/match-history.png" width="420" alt="Match history: opponent, items, place among the ten players and LP for each game"> |
-| **Post-game summary** | **Item tooltip** |
-| <img src="screenshots/post-game.png" width="420" alt="The post-game summary: score and objectives, the recording with your best plays, four score cards against the lane opponent, scoreboard, mistakes, damage and the gold graph"> | <img src="screenshots/item-tooltip.png" width="420" alt="An item with its price, stats and passives"> |
+| **Home** | New first page: goal, recurring mistake, LP graph, champion pool and comparison with your rank |
+| **Post-game** | New summary with scores, placement among all ten, comparison with the lane opponent, best plays and LP won or lost |
+| **Recording player** | Short review of good plays and mistakes, fullscreen, post-game screen below the video, size limit, smaller files on Apple silicon |
+| **Champion select** | Several build options per part, matchup tips, a pick advisor, and one tidy item set per champion |
+| **Overlay** | Adjustable size and background, skill order, note and goal, and the small stats box |
+| **Averages** | Measured per rank and role, instead of estimates |
+| **Settings** | A window of its own; on a Mac it lists what macOS allows the app |
+| **ARAM: Mayhem and other modes** | Right names, ARAM builds, and no lanes where there are none |
 
-The player and the games in the pictures are invented; the video shows one of Riot's own ability clips.
+### Fixed
 
-## Changes in this fork
+- Your own item sets and rune pages are kept. Applying a build used to delete all your item sets and your first rune page.
+- Recordings open at once, keep their game information, and no longer stop when the encoder skips frames. On Windows, recording goes over to the processor if the graphics card's encoder fails.
+- Gold counts the full price of items, and recordings show the real gold lead.
+- You and your team are found reliably, and past games show each role once per team.
+- The overlay shows over fullscreen League on a Mac, and is no longer cut off.
+- Settings are saved safely with a backup, the app recovers from errors, and only one copy runs at a time on Windows.
 
-Current version: **0.29.29**. The largest changes come first; see [Version history](#version-history) for what came when.
+### Removed
 
-### New features
+- **In-game features that could break Riot's rules**: enemy spell and buff timers, enemy item alerts, recall, wave and ward advice, live item advice, and labels on other players.
+- **Accepting games and locking in champions** automatically.
+- **The in-app updater**, because it would have installed the original.
 
-1. **New post-game summary.** Your game at a glance (loadout, key stats, overall score 0-100), four score cards against your lane opponent (Combat, Farming & objectives, Vision, Survival), a scoreboard with icons and items, stats by game phase, and highlights.
-2. **Ranking 1st-10th with one MVP.** Each player is scored against what is normal for their role, then placed among all ten. Category scores, overall score, ranking and MVP come from [one model](src/postgameScore.ts). 50 is the middle of the lobby; a win adds 5.
-3. **Better item sets.** One set per champion, named with the skill order (`Ahri (FogChamp) · Q > E > W · Q-E-W`). Blocks: starter, boots, core, items against this enemy team, up to two alternative cores, situational items and consumables, with win and pick rates for the builds. One button writes sets for your 8 most played champions.
-4. **Recording that survives an encoder failure (Windows).** If the graphics card's encoder stops responding, recording starts over on the processor (720p, 30 fps) in the same game, and later games start there. Past 5 minutes the video is kept instead. You can pick the encoder in Settings.
-5. **Matchup tips.** Range, key cooldowns, crowd control and what to buy against your lane opponent, in champ select.
-6. **More on the TAB overlay.** Skill order, your matchup note and goal progress. Adjustable size and background.
-7. **Voice cue settings.** Volume and a test button for the objective cues.
-8. **Smaller additions.** Rune pages named `Fog: Ahri vs Sylas`, a button to reapply the build in champ select, version and build number in Settings, and a log file (`%APPDATA%\app.fogchamp.desktop\logs\fogchamp.log`).
-9. **Pick advisor.** Suggests champions from the lane matchup, your mastery and what the team lacks, and says when a champion you know does better than the one you hover. Adapted from [victorcarmo2003's fork](https://github.com/victorcarmo2003/query-lol-desktop) (MIT).
-10. **Small stats box.** Your own numbers on screen during the game, without TAB: CS and gold per minute, KDA, kill participation, vision or your goal. Pick which, and where.
-11. **New home screen.** One goal for the next game, today's games, which champions to play, your LP graph, your most common mistake, your last games with the opponent, and your numbers against the average of your rank. It shows the last player's games when the client is not running, with a button to start League. All games and recordings are under Match history.
-12. **Short review.** Plays only the deaths and mistakes of a recording, one after the other, or the same mistake across games.
-13. **Recurring mistakes.** The app remembers what went wrong in each ranked or normal game it followed, and shows what keeps coming back. Dying with over 1,300 gold can now be a goal.
-14. **Copy for Claude.** A button on the post-game summary copies the game as text with a question, to paste into Claude or another AI for a short review. The app does the comparisons, nothing is sent automatically, and other players' names are left out.
-15. **Measured averages per rank and role.** You are compared with real ranked averages instead of rough estimates, for your own rank or one you pick in Settings, and the post-game ranking uses them too. Data: [Fogbreak](https://fogbreak.eu/numbers-by-rank/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (CS, vision, wards, kill participation, damage share; patch 26.24), [Facecheck.gg](https://facecheck.gg) (gold, KDA, deaths) and [METAsrc](https://www.metasrc.com) (wards cleared, objectives and damage taken, ranking only).
-
-### Fixes to the original
-
-- **Your own item sets and rune pages are kept.** Applying a build deleted all your item sets and your first rune page. Now only the app's own are replaced; a rune page of yours goes only when every slot is full.
-- **Voice cues.** They work in every game, not just the first after starting the app; they no longer talk over each other; and Elder is only announced after a Dragon Soul.
-- **Right player, right team.** The app could mix up the teams when the client was slow to report who you are, and show tips for someone else's lane.
-- **Recordings.** They keep their game info when saving hangs or the app closes, say so when they are incomplete, and no longer stop when the encoder skips frames. No yellow border on Windows 11. Long recordings open at once: they are rewritten as plain MP4 after the game, without quality loss, where the player used to stay black while it read through the whole file.
-- **Speed and stability.** Requests have time limits and no longer block the app, OP.GG data is reused for 30 minutes, a slow answer is not taken for a closed client, and only one copy of the app runs at a time (Windows).
-- **Live game and champ select.** The live game screen scrolls when it doesn't fit the window, the build panel follows your own items rather than the first teammate's, objectives go to the right team when names carry a #TAG, and a failed build fetch is tried again. Adapted from [3lljay's fork](https://github.com/elljay619/3lljay-querylol) (MIT).
-- **Gold.** Items count at their full price in live games; the original added up only what the last step of each item cost (425 for Infinity Edge). Recordings show the real gold lead from the match, also older ones.
-- **Connecting.** Waits until someone is logged in, so name, rank and history are not missing, and finds your build when the app is opened mid-game.
-- **Tray icon (Windows).** Closing the window used to leave the app running with no way back to it. It now goes to the tray, with Open and Quit there and a setting to quit instead.
-- **Display.** The overlay is no longer cut off at the bottom, and Back from the post-game summary stays closed.
-
-### Good to know
-
-- **Riot's rules.** In-game features that could break Riot's third-party policy are removed: enemy spell and buff timers, enemy item alerts, recall, wave and ward advice, situational item advice, "buy next" prompts, the in-game level plan and tips, and badges and premade groups for other players. The app is not approved or endorsed by Riot.
-- **Updates.** The original's in-app updater is removed, as it would install the original over this fork.
-- **Tests.** `cd src-tauri && cargo test`
-
-### Version history
+<details>
+<summary><b>Version history</b></summary>
+<br/>
 
 | Version | Changes |
 |---|---|
@@ -120,221 +185,75 @@ Current version: **0.29.29**. The largest changes come first; see [Version histo
 | **0.28.1** | First fork version: item sets, rune pages, overlay additions, matchup tips, badges, ranking, recording fixes, log file |
 | 0.28.0 | The original this fork is based on |
 
----
+</details>
 
-A desktop companion app for League of Legends that auto-configures optimal builds, provides counter-based pick/ban suggestions, real-time in-game tracking, and post-game analysis — all in real time.
+## Download & install
 
-Built with **Tauri** (Rust) + **React** (TypeScript). Lightweight (about 4 MB to download on Windows), no Overwolf, no Electron. Optionally records your games and lets you jump straight to every kill, death and objective.
-
----
-
-## Features
-
-### Auto-Detection & Connection
-- Automatically detects the League of Legends client via LCU (League Client Update)
-- **Windows and macOS** support with automatic lockfile and process detection
-- Displays summoner name, ranked tier, rank, and LP on connection
-- Supports 11 regions: EUW, NA, KR, EUNE, BR, LAS, LAN, OCE, TR, RU, JP
-- Persistent configuration saved to disk (region, toggles, LP history)
-
-### Champion Select — Builds
-- Fetches optimal builds from OP.GG the moment you pick a champion
-- **Auto-apply runes** — writes a full rune page (primary tree, secondary tree, stat shards)
-- **Auto-apply summoner spells** — sets the recommended spell pair
-- **Rune page name** — the page is named after your champion (`Fog: Ahri`), and `Fog: Ahri vs Sylas` when its runes were adjusted to your lane opponent. Before writing it the app replaces its own earlier page, and only deletes one of yours when every page slot is full
-- **Auto-apply item sets** — writes one item set per champion, titled with the champion, the skill priority and the first three levels (e.g. `Ahri (FogChamp) · Q > E > W · Q-E-W`, so it shows in the in-game shop): starter items, boots (most played first), core build with win and pick rate, items vs the enemy team (once three enemies are picked), up to two alternative cores, situational items from the champion's own item pool, and consumables & wards. The set is ranked to show first in the shop. Your own item sets are kept: the app reads the account's sets first and only replaces its own set for that champion (recognised by the uid it gives its sets, not by title), and writes nothing if that read fails
-- **Build options** — up to 3 options per part (runes, spells, items, skill order) with win rate, games and pick rate. Click one and it is written to the client
-- **Matchup-adjusted build** — OP.GG's default build is an average over every game against every opponent. Once your lane opponent is known, FogChamp also fetches the build filtered to that exact matchup and adjusts boots, starter, keystone and core items where players clearly build differently. Malphite into Sylas swaps Sunfire Aegis for Hollow Radiance (picked in 3% of all Malphite games but 73% against Sylas) and Plated Steelcaps for Mercury's Treads. A "vs" card lists each shift with both shares, and auto-apply re-applies the adjusted build. A change needs a shift of at least 10 points that is also well outside sampling noise, on matchups with 500+ games, because the matchup's most-played build often flips by chance. Top, jungle and mid only: across 48 measured matchups, bot-lane builds did not change with the lane opponent
-- **Skill order** — color-coded priority (Q/W/E/R) plus the full level-by-level order for levels 1-15, with evolution badges on the levels where champions like Kha'Zix pick one
-- **Ability details** — hover any skill pip for that ability's in-game preview clip, name, description, and per-rank cooldown / cost / range
-- **Item & rune tooltips** — hover any icon: items show price, stats and each passive or active, runes their description
-- Manual "Apply" button when auto-apply is disabled
-
-### Champion Select — Drafting Intelligence
-- **Pick advisor** — your best champions for the lane, counters to the opponent and the strongest picks this patch, only from what you can pick
-- **Ban suggestions** — top ban candidates for your position with win rate and pick rate, one-click ban
-- **Matchup win rates** — per-enemy win rate badges (green = favorable, red = unfavorable). Falls back to a curve-based estimate (italic, dashed border, `~XX%`) when OP.GG has no per-matchup data
-- **Team composition callouts** — analyzes your team's traits (engage / frontline / peel / scaling / burst) and surfaces strengths and gaps as color-coded callouts
-- **All-lanes matchup prediction** — per-position FAVORED/EVEN/UNFAVORED verdict for every ally-vs-enemy pairing with early/late game deltas
-- **Trinket recommendation** — yellow / sweeping / blue ward suggested by your role + invisible threats + ranged poke detection
-- **Matchup analysis by level** — phase-by-phase power comparison (early/mid/late) with actionable tips like "avoid trades level 1-3" or "power spike at level 6"
-- **Level-by-level plan** — 18-level timeline vs your lane opponent with a contextual action per level (e.g. "Lvl 3 trade", "All-in con R", "Farm lado opuesto", "R2 + obj"). Calculates per-level advantage from power curves + spike bonuses + ult-strength comparison, laid out as a 9×2 grid under the matchup phases, with spike levels marked and each level edged green where you are ahead and red where you should play safe. Full coverage for all 172 champions. Hover any level to see a coach-style tip in the detail card
-- **Matchup notebook** — write your own note per matchup ("vs Leona: don't fight at level 2, wait for her E") and it shows under the lane plan the next time you meet that champion; your own record against them from your recent games sits next to the matchup win rate (games, W-L, KDA; in your lane when the role matches, otherwise labelled as games where they were on the enemy team). The note is shown again on the post-game screen. Notes are stored locally in the app's config
-- **Damage composition** — AD/AP split bar for both teams, with warnings for heavy one-type compositions
-- **Adaptive item recommendations** — situational items based on enemy comp (antiheal, MR stacking, armor, anti-shield), drawn from the items your champion actually builds according to OP.GG. Jinx gets Mortal Reminder and Mercurial Scimitar, never Spirit Visage
-- **Game prediction** — team-vs-team analysis with early/late game phase scores and a strategy tip
-- **One-click pick/ban** — click any recommendation or ban suggestion to hover it in the client; you lock it in yourself
-- **Full draft visualization** — ally/enemy picks, bans, and positions with role icons displayed in a 3-column layout
-- **ARAM bench** — shows available bench champions sorted by ARAM win rate, click to swap
-
-### Lobby
-- **Today** — at the top of Home: games played today and for how long, wins and losses, streak, LP and your best KDA. After five hours it suggests a break
-- **Tilt gate** — after 3+ ranked losses in under 2 hours, a soft banner shows your personal historic winrate after a 3-loss streak (e.g. "drops from 48% to 31%") to encourage a break
-- **Champion pool** — *All champions* on Home: for your main role(s) on Summoner's Rift, sorts your own champions into *Core* (at or above your average on that role with a winning record), *Practice* (promising, few games) and *Consider dropping* (clearly below your own average). Each champion is scored against your average on the role — KDA, CS, gold and damage per minute (vision instead of CS and damage for supports) — with honest sample sizes: 6+ games for Core or Consider dropping, 3–5 for Practice, and dropping only when the gap is larger than normal game-to-game variation. ARAM, other laneless modes and the Practice Tool stay out
-- **Against your rank** — on Home: CS, gold and vision per minute, KDA and deaths against the average of your rank, or one you pick in Settings. One role at a time, with a tip for each number that is behind
-- **Goal per game** — pick one goal (deaths ≤ N, CS/min, vision score/min, kill participation or damage share ≥ N) with a target suggested from your own recent average for your main role. Every ranked or normal game is checked against it after the game ("Goal ≤ 5 deaths · 3 ✓"), and Home shows your last ten games against the target, with your average
-- **Match history** — your games with result, KDA, CS, lane opponent, items, place among the ten players and LP won or lost
-- **Mode filters** — filter by All, Ranked, Normal, or ARAM
-- **Practice Tool excluded** — Practice Tool games appear in the history marked "P" but never count towards win rate, streaks, the daily summary or improvement stats
-- **Recordings library** — your recorded games with disk usage, a Kept tab, and Watch / Keep / Delete on each (delete can be undone for a few seconds)
-- **Champion filter** — filter match history by your top 5 most-played champions
-- **Win/loss stats** — win rate percentage and current win/loss streak detection
-- **LP graph** — on Home: one line in the colours of the ranks you passed, for the last 24 hours, week, month or all, with a line for your next promotion. Point at it to see each game
-- **Champion stats bar** — top 5 champions by games played with win rate badges
-- **Hero splash background** — dynamic background using your most-played champion's splash art
-
-### Live Game
-- **Team compositions** — blue vs red side with champion icons and summoner names, sorted by lane (top → jungle → mid → bot → support)
-- **Player ranks** — rank emblems and tier text for every player in the match
-- **Ranked stats** — W/L record, win rate, and current win streak
-- **Champion proficiency** — games played, win rate, and KDA on the picked champion
-- **Real-time scoreboard** — live KDA, CS, level, and current items for all players (via Live Client Data API)
-- **Gold tracker** — value of the items each team holds
-- **Lane matchup gold diff** — per-position gold comparison between matched lane opponents
-- **Summoner spell display** — all 10 players show their summoner spells (Flash, Ignite, TP, etc.). Localized LoL clients supported via internal spell-key matching
-- **Recommended build panel** — the build (boots + 4 core items) with what you own ticked off. The same strip is on the overlay
-- **Build alternatives with WR labels** — top-3 alternative core paths (≥50 games), sorted by WR%, with item icons + game count. Hides the path that matches your current recommendation
-- **Objective timers** — your team's Baron buff (3:00) and Elder Dragon buff (2:30), and Dragon Soul
-- **Objective spawn windows** — Drake / Voidgrubs / Herald / Baron next-spawn chips when ≤90s, urgent pulse at ≤30s, dashed border indicating the team that took the last instance. Season 2026 timings (Drake 5:00, Voidgrubs 8:00 single, Herald 15:00 single, Baron 20:00 with 6:00 respawn)
-- **Objective feed** — dragons, baron, herald, turrets, inhibitors, and multikills with timestamps
-- **Voice cues (TTS)** — optional audio alerts for time-critical events that you can't see in the visual overlay during play. Uses macOS `say` (Samantha voice) or Windows SAPI (en-US). Toggle from the settings menu. Currently speaks:
-  - *"Drake spawning in 30 seconds"* — once per spawn instance for Drake / Voidgrubs / Herald / Baron
-- **In-game overlay** — hold TAB to show a compact overlay with gold in items, lane gold diffs, your build and skill order, your matchup note and objective timers. Borderless windowed mode, configurable position
-- **Player profiles** — click any player to view their match history in an overlay
-
-### Post-Game Analysis
-- **Full scoreboard** — all 10 players with comprehensive stats and position icons
-- **KDA** — kills, deaths, assists with computed KDA ratio (or "Perfect" for 0 deaths)
-- **Damage & damage share** — total damage with proportional bar, damage percentage of team total
-- **Kill participation** — percentage of team kills involved in
-- **CS & vision score** — with ward placement and ward kill breakdown on hover
-- **Gold earned** — formatted with "k" suffix
-- **Performance highlighting** — the best damage, KP, CS, vision and gold in each team are marked in gold; raw numbers stay neutral so wins and losses read from the outcome, not from a sea of red and green
-- **MVP badge** — awarded to the top performer based on a composite score
-- **Multikill badges** — triple, quadra, and penta kill indicators
-- **Final items** — complete end-game item build for each player with tooltips
-- **Gold advantage timeline** — SVG chart of gold diff over time with a win probability curve overlaid, a labelled gold axis, and final / peak / win% figures in the header. Hover any point for the exact gold diff and win chance at that minute; death markers name the champion and the gold swing around their death. Works for any match in your history, not only games the app watched live
-- **Elo comparison** — your CS/min, vision/min, KDA, damage share, KP, and gold/min compared against your rank's average with percentage deltas
-- **Performance by phase** — CS/min, gold/min, and KDA broken down by early (0-14m), mid (14-25m), and late (25m+) game phases
-- **Damage profile** — two cards: what you dealt (physical / magic / true split, the enemy team's real resistances, and how much of your damage they absorbed after your own penetration) and what you took (the incoming split, your finished armor and MR, total mitigated). Flags a genuine mismatch, e.g. 92% magic damage into a team averaging 190 MR with no penetration bought — and stays quiet when you are not the damage source
-- **Mistakes to review** — up to five verifiable slips from your own game, most costly first, under one takeaway sentence: dying with 1,300+ gold unspent, a first death before 3:00, dying again within a minute of respawning, two minutes or more without a last hit in lane, eight minutes or more without vision after 20:00. When the game was recorded, each one opens the video just before it happened (Summoner's Rift games the app watched live)
-- **Player profiles** — click any player name to view their ranked info and match history
-
-### Game Recording (macOS, Windows beta)
-- **Automatic** — with *Record games* on (off by default), every game is recorded from the loading screen to the end, Practice Tool included; a REC badge shows in the live game view
-- **Review player** — the timeline sits over the gold-lead curve, with markers for your kills, deaths, assists, multikills, objectives and detected mistakes. Click a marker, a key moment in the side list, or a death on the post-game gold chart to jump 8 seconds before it. Speeds 0.5×–2×, keys ← → (moments), J / L (±5 s), Space
-- **Clip export** — mark a start and an end (Set start / Set end, I / O, or ±10 s around the selected moment) and export it as an MP4 to your Downloads folder, ready to drop into Discord. The clip is copied without re-encoding, so it is instant and full quality; it starts on the keyframe up to 2 s before your mark
-- **Post-game card** — Watch, Keep or Delete right after the game; it opens at your best moment
-- **Library** — in the lobby, with disk usage, a Kept tab, delete with undo, and a Watch button on match history rows that were recorded
-- **Storage** — 1080p60 H.264 at 6 Mbps with AAC audio, about 1.6 GB per 35-minute game, encoded on the GPU. On Macs with Apple silicon HEVC at 4 Mbps, about 1.1 GB; H.264 can be chosen in Settings. On Windows it can also be encoded on the processor, at 720p and 30 fps. The last 10 games are kept automatically; kept recordings are never deleted. Recording is skipped when less than 4 GB of disk is free. On macOS, if the app quits mid-game the video is still playable up to the last 10 seconds
-- **macOS** — needs macOS 13 or later and the Screen Recording permission (asked when you turn it on)
-- **Windows (beta)** — Windows Graphics Capture + Media Foundation. Records the game window with only the game's own audio, so voice chat and music stay out (Windows 10 2004 or later; older versions record all system audio). Use **Borderless** or **Windowed** display mode: exclusive Fullscreen may produce no video
-
-### Settings (the gear in the header)
-- **General** — region, the rank you are compared with, applying the build when you lock in, your Flash key (found from your recent games, or D / F), the match found notification (you still accept in the client), voice cues and their volume, and on Windows whether closing the window keeps the app in the tray
-- **Overlay** — the TAB overlay (on or off, position, size, background) and the small stats box (which numbers, where and how big)
-- **Recording** — on or off, the video format on a Mac, or what does the encoding on Windows
-- **macOS access** — what macOS allows the app, with a button for each
-
----
-
-## Download & Install
-
-**Coming from QueryLoL?** Quit it, then start FogChamp: your settings, notes, LP history and recordings are moved over at the first start. After that you can uninstall QueryLoL. Don't run both at once.
+**Coming from QueryLoL?** Quit it and start FogChamp. Your settings, notes, LP history and recordings are moved over the first time. Then you can uninstall QueryLoL.
 
 ### Windows
 
-1. Open the newest green run under [Actions](../../actions/workflows/build.yml) and download `FogChamp-windows` (you need to be signed in to GitHub)
-2. Unzip it and run the installer. Windows SmartScreen shows a warning because the app is not code-signed: click **"More info"** → **"Run anyway"**
-3. Set League of Legends to **Borderless** display mode (Settings → Video) for the in-game overlay to work. Game recording also needs Borderless or Windowed
+1. Open the newest green run under [Actions](../../actions/workflows/build.yml) and download `FogChamp-windows`. You need to be signed in to GitHub.
+2. Unzip it and run the installer. The app is not code-signed, so SmartScreen warns you: choose **More info**, then **Run anyway**.
+3. Set League to **Borderless** under Settings → Video. The overlay needs it, and recording may not work in exclusive Fullscreen.
 
-### macOS (Apple chip)
+Recording on Windows is in beta. The log is in `%APPDATA%\app.fogchamp.desktop\logs\fogchamp.log`.
 
-1. Download [`scripts/build-mac.sh`](scripts/build-mac.sh) and run `bash ~/Downloads/build-mac.sh` in Terminal. It builds the app from the newest code; everything it downloads stays in `~/FogChamp-build`
-2. Drag FogChamp from the window that opens into Applications
-3. Allow FogChamp under System Settings → Privacy & Security: **Accessibility** for the TAB overlay and **Screen Recording** if you turn on *Record games*, followed by a restart of the app. The gear → *macOS access* lists what is missing and opens the right page. While a game is running FogChamp has no Dock icon; macOS needs that for an overlay over a fullscreen game
+### macOS (Apple silicon)
 
-### In-Game Overlay
+1. Download [`scripts/build-mac.sh`](scripts/build-mac.sh) and run it in Terminal. It builds the newest version; everything it needs stays in `~/FogChamp-build`.
 
-During a match, hold **TAB** to show a compact overlay with gold diff, enemy KDA/items/spells, and objective timers. The overlay position can be configured from the settings menu (gear icon) (Top-Left, Top-Right, Bottom-Left, Bottom-Right, Center, or Off). Requires **Borderless** display mode in League of Legends.
+   ```bash
+   bash ~/Downloads/build-mac.sh
+   ```
 
----
+2. Drag FogChamp from the window that opens into Applications.
+3. Allow **Accessibility** for the TAB overlay, and **Screen Recording** if you want to record. The gear → *macOS access* shows what is missing and opens the right page. Restart the app afterwards.
 
-## Tech Stack
+Recording needs macOS 13 or later. To update, run the script again.
 
-| Layer | Technology |
-|-------|-----------|
-| Desktop runtime | [Tauri 2](https://tauri.app/) (Rust) |
-| Frontend | React 19 + TypeScript |
-| Build tool | Vite 7 |
-| HTTP client | Reqwest (Rust) |
-| Async runtime | Tokio (Rust) |
-| Serialization | Serde (Rust) |
-| Game recording | ScreenCaptureKit + AVAssetWriter (macOS), Windows Graphics Capture + Media Foundation + WASAPI (Windows) |
+## Privacy
 
-### Data Sources
-- **Riot LCU** — local League client API for game state, summoner info, applying builds, match history
-- **Riot Live Client Data** — real-time in-game stats (port 2999): KDA, CS, gold, items, game events
-- **OP.GG API** — champion builds, counters, win rates, ban suggestions, pick recommendations, game predictions
-- **Data Dragon** (Riot CDN) — champion/item/rune/spell metadata, icons, and descriptions
-- **CommunityDragon** — rank emblems, stat and stat shard icons, position icons, and the numbers in the item texts
+Settings, notes, match data and recordings stay on your computer. There is no account and no tracking, and FogChamp has no server.
 
----
+The app reads your game from the League client on your own computer, and fetches the rest:
 
-## Getting Started
+| Source | Used for |
+|---|---|
+| League client and Live Client Data (local) | Game state, match history, ranks, live numbers, applying builds |
+| [OP.GG](https://op.gg) | Builds, counters and win rates, by champion, role and region |
+| Data Dragon, CommunityDragon and Riot's video server | Icons, item texts and ability clips |
 
-### Prerequisites
-- [Node.js 22](https://nodejs.org/) (current active LTS — ships with corepack)
-- [Rust](https://www.rust-lang.org/tools/install)
-- [Tauri prerequisites](https://tauri.app/start/prerequisites/)
+Averages per rank come with the app and are from [Fogbreak](https://fogbreak.eu/numbers-by-rank/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), [Facecheck.gg](https://facecheck.gg) and [METAsrc](https://www.metasrc.com).
 
-`pnpm` is managed automatically via [corepack](https://nodejs.org/api/corepack.html) — the version is pinned in `package.json` (`packageManager` field). Enable it once:
+## Build it yourself
+
+You need [Node.js 22](https://nodejs.org/), [Rust](https://www.rust-lang.org/tools/install) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
 
 ```bash
 corepack enable
-```
-
-### Development
-
-```bash
-# Install dependencies (corepack auto-pulls the pinned pnpm version)
 pnpm install
-
-# Run in development mode (launches Tauri + Vite dev server)
 pnpm tauri dev
 ```
 
-### Build
+| Command | What it does |
+|---|---|
+| `pnpm tauri build` | Builds the installer |
+| `pnpm test` | Frontend tests |
+| `cd src-tauri && cargo test` | Backend tests |
 
-```bash
-# Build for production
-pnpm tauri build
-```
+The Rust side talks to the League client, records and fetches data; the React side only draws what it is sent. [CLAUDE.md](CLAUDE.md) describes the parts in detail.
 
-### Release
+| Part | Built with |
+|---|---|
+| App | [Tauri 2](https://tauri.app/), Rust, React 19, TypeScript, Vite |
+| Recording on macOS | ScreenCaptureKit, AVAssetWriter |
+| Recording on Windows | Windows Graphics Capture, Media Foundation, WASAPI |
 
-```bash
-# Bump version, commit, tag, and push (triggers CI build + GitHub Release)
-./scripts/release.sh 0.X.0
-```
+## Credits
 
----
-
-## How It Works
-
-1. **Watcher loop** — the Rust backend continuously polls for the League client process. Once detected, it reads the LCU lockfile to establish a connection.
-2. **Phase detection** — polls the game phase every second (lobby, champ select, in-game, post-game) and reacts to transitions.
-3. **Build fetching** — when you pick a champion in champ select, it fetches the optimal build from OP.GG for your champion + position + region. When the enemy laner is identified (by known position, or by which enemy OP.GG has the most games against you in that lane), it fetches the matchup-filtered build and adjusts the general one with the choices that shift significantly.
-4. **Auto-apply** — writes runes, summoner spells, and item sets directly to the League client via LCU endpoints.
-5. **Draft analysis** — as enemies are revealed, it calculates matchup win rates, power curves, damage composition, generates pick/ban recommendations, adaptive item suggestions, a game prediction, and an 18-level action plan against your lane opponent (combining interpolated power curves, per-champion spike levels, and ult-strength comparison).
-6. **Live game data** — during a match, polls the Live Client Data API (port 2999) every second for real-time KDA, CS, gold, items, ward score, and game events. Records snapshots every 30s for post-game phase analysis.
-7. **Voice cues** — `say` on macOS or Windows SAPI for objective spawns, once per spawn.
-8. **Overlay** — a second transparent window (hold TAB) shows compact live game info on top of the game (Windows borderless windowed).
-10. **Post-game analysis** — computes gold timeline, death impacts, per-phase stats, and elo comparison from collected snapshots.
-11. **Game recording** — when the game window appears, it is captured and hardware-encoded to MP4 next to a JSON file with the key moments, gold timeline and the offset between video time and game time, so every marker lands on the right frame.
-12. **State sync** — the backend emits `app-state-changed` events to the React frontend, which re-renders reactively.
-
----
+- [QueryLoL](https://github.com/ishtartec/query-lol-desktop) by ishtartec, the app this is a fork of
+- The pick advisor is adapted from [victorcarmo2003's fork](https://github.com/victorcarmo2003/query-lol-desktop), and live game fixes from [3lljay's fork](https://github.com/elljay619/3lljay-querylol)
 
 ## Disclaimer
 
