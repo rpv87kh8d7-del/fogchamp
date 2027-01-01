@@ -69,6 +69,8 @@
 .rec-track-mk.rec-mk-mistake { width: 13px; height: 12px; }
 .rec-track-mk:not(.rec-mk-mistake) { top: 9px; }
 .rec-track-mk.rec-mk-mistake { top: 20px; }
+/* Behind kills and deaths of the same moment. */
+.rec-track-mk.rec-mk-assist { z-index: 2; }
 
 .rec-thumb-media { width: 100%; height: 100%; object-fit: cover; display: block; background: #05080b; pointer-events: none; }
 .rec-thumb-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(5,8,11,0) 45%, rgba(5,8,11,.85) 100%); pointer-events: none; }
@@ -181,21 +183,27 @@
 }
 /* Only watching: the controls fade. */
 .rec-player.is-idle, .rec-player.is-idle * { cursor: none !important; }
-.is-full :is(.rec-player-head, .rec-review, .rec-side, .rec-controls, .rec-clip, .rec-timeline, .rec-axis, .rec-track-mk, .rec-track-lane) { transition: opacity .25s ease; }
+.is-full :is(.rec-player-head, .rec-review, .rec-side, .rec-controls, .rec-clip, .rec-timeline, .rec-axis, .rec-track-lane) { transition: opacity .25s ease; }
 .is-full .rec-bottom::before { transition: opacity .25s ease; }
 .is-idle :is(.rec-player-head, .rec-review, .rec-side, .rec-controls, .rec-clip), .is-idle .rec-bottom::before { opacity: 0; transition-duration: .6s; }
 .is-idle .rec-chrome > *, .is-idle .rec-side { pointer-events: none; }
-/* The gold lead stays, small, below the picture. It is the timeline, which
-   grows back over the picture with its moments when the mouse moves. */
-.is-full.has-gold .rec-stage { bottom: 48px; }
+/* The gold lead stays below the picture with its moments, over the whole height
+   of the strip kept free there. It is the timeline, which grows back over the
+   picture when the mouse moves. */
+.is-full.has-gold .rec-stage { bottom: 56px; }
+.is-full .rec-bottom { transition: padding .3s ease; }
+.is-idle .rec-bottom { padding-bottom: 0; }
 .is-full .rec-timeline { order: 1; }
 .is-full .rec-track { transition: height .3s ease; }
-.is-full .rec-gold { transition: height .3s ease; }
+.is-full .rec-gold { transition: height .3s ease, bottom .3s ease; }
 .is-full .rec-axis { height: 15px; transition: opacity .25s ease, height .3s ease, margin .3s ease; }
-.is-idle .rec-track { height: 32px; }
-.is-idle .rec-gold { height: 24px; }
+.is-idle .rec-track { height: 56px; border-color: transparent; border-radius: 0; }
+.is-idle .rec-gold { height: 100%; bottom: 0; }
+/* Objectives get the row at the bottom: in a fight they would cover the kills. */
+.is-full .rec-track-mk { transition: top .3s ease, scale .15s ease; }
+.is-idle .rec-track-mk:is(.rec-mk-obj, .rec-mk-obj-enemy) { top: 46px; }
 .is-idle .rec-axis { height: 0; margin-top: -6px; opacity: 0; overflow: hidden; }
-.is-idle :is(.rec-track-mk, .rec-track-lane, .rec-review-band, .rec-clip-band, .rec-gold-label) { opacity: 0; transition-duration: .6s; }
+.is-idle :is(.rec-track-lane, .rec-review-band, .rec-clip-band, .rec-gold-label) { opacity: 0; transition-duration: .6s; }
 .rec-player.is-idle:not(.has-gold) .rec-timeline { opacity: 0; }
 /* Clears the macOS traffic lights: the window uses an overlay title bar. */
 .rec-player-head {
@@ -265,10 +273,11 @@
 .is-full .rec-track { background: rgba(13,20,28,.8); }
 .rec-track-lane { position: absolute; left: 0; right: 0; top: 0; height: 26px; border-bottom: 1px solid #141d27; }
 .rec-gold { position: absolute; left: 0; right: 0; bottom: 4px; width: 100%; height: 60px; pointer-events: none; }
-.rec-gold-zero { stroke: #223040; stroke-width: 1; vector-effect: non-scaling-stroke; }
-.rec-gold-pos { fill: rgba(58,160,255,.22); }
-.rec-gold-neg { fill: rgba(232,64,87,.22); }
-.rec-gold-line { fill: none; stroke: #5d7a99; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.rec-gold-zero { stroke: #3a4d64; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.rec-gold-ahead { color: #3aa0ff; }
+.rec-gold-behind { color: #e84057; }
+.rec-gold-area { fill: currentColor; fill-opacity: .38; }
+.rec-gold-line { fill: none; stroke: currentColor; stroke-width: 2; vector-effect: non-scaling-stroke; }
 .rec-gold-label { position: absolute; left: 8px; bottom: 6px; font-size: 10px; font-weight: 600; color: #4f8fd1; pointer-events: none; }
 .rec-played { position: absolute; top: 0; bottom: 0; left: 0; background: rgba(232,228,222,.035); pointer-events: none; }
 .rec-track-mk { position: absolute; top: 13px; translate: -50% -50%; z-index: 3; cursor: pointer; width: 11px; height: 11px; box-shadow: 0 0 0 2px #0d141c; transition: scale .15s ease; }

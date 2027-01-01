@@ -18,7 +18,7 @@ The player and the games in the pictures are invented; the video shows one of Ri
 
 ## Changes in this fork
 
-Current version: **0.29.26**. The largest changes come first; see [Version history](#version-history) for what came when.
+Current version: **0.29.27**. The largest changes come first; see [Version history](#version-history) for what came when.
 
 ### New features
 
@@ -61,6 +61,7 @@ Current version: **0.29.26**. The largest changes come first; see [Version histo
 
 | Version | Changes |
 |---|---|
+| **0.29.27** | Recordings in fullscreen: the strip below the video also shows kills, deaths, objectives and mistakes. The gold lead is blue when your team is ahead and red when it is behind, and uses the whole height |
 | **0.29.26** | Settings, notes and LP history survive a crash or a full disk while they are saved, and a damaged file is replaced from a backup. The app starts again by itself after an error, and writes it to the log. A reconnect during a game no longer loses what was followed before it. Recordings can be held to a size (15 GB to begin with). Mac: the overlay should no longer jump when a fullscreen game starts |
 | **0.29.25** | A game keeps its summary, goal and recording also when the client never gives its stats: they are then read from match history. A recording is always closed after the game, also when League is closed first |
 | **0.29.24** | Mac: FogChamp stays a normal app with its window and Dock icon during a game |

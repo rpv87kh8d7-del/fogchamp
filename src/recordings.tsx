@@ -590,16 +590,14 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review, belo
   const gold = useMemo(() => {
     const pts = rec.gold_timeline;
     if (pts.length < 2) return null;
-    const max = Math.max(1000, ...pts.map(p => Math.abs(p.gold_diff)));
+    // From the biggest lead to the biggest deficit, so a game that went one way
+    // does not leave half of it empty. Small ones are not blown up.
+    const high = Math.max(500, ...pts.map(p => p.gold_diff)), low = Math.min(-500, ...pts.map(p => p.gold_diff));
     const x = (t: number) => ((toVideo(rec, t) / len) * 1000).toFixed(1);
-    const y = (v: number) => (30 - (v / max) * 27).toFixed(1);
-    const area = (f: (v: number) => number) =>
-      `M${x(pts[0].game_time)},30 ` + pts.map(p => `L${x(p.game_time)},${y(f(p.gold_diff))}`).join(" ") + ` L${x(pts[pts.length - 1].game_time)},30 Z`;
-    return {
-      pos: area(v => Math.max(0, v)),
-      neg: area(v => Math.min(0, v)),
-      line: pts.map((p, i) => `${i ? "L" : "M"}${x(p.game_time)},${y(p.gold_diff)}`).join(" "),
-    };
+    const y = (v: number) => 2 + ((high - v) / (high - low)) * 56;
+    const zero = y(0);
+    const line = pts.map((p, i) => `${i ? "L" : "M"}${x(p.game_time)},${y(p.gold_diff).toFixed(1)}`).join(" ");
+    return { zero, line, area: `${line} L${x(pts[pts.length - 1].game_time)},${zero} L${x(pts[0].game_time)},${zero} Z` };
   }, [rec]); // eslint-disable-line
 
   const champ = champions[String(rec.champion_id)];
@@ -758,12 +756,18 @@ export function RecordingPlayer({ rec, startAt, champions, onClose, review, belo
               onMouseLeave={() => setHoverX(null)}>
               <div className="rec-track-lane" />
               <svg className="rec-gold" viewBox="0 0 1000 60" preserveAspectRatio="none" aria-hidden="true">
-                <line x1="0" y1="30" x2="1000" y2="30" className="rec-gold-zero" />
+                {/* Blue above even and red below it, cut where the line crosses. */}
                 {gold && <>
-                  <path d={gold.pos} className="rec-gold-pos" />
-                  <path d={gold.neg} className="rec-gold-neg" />
-                  <path d={gold.line} className="rec-gold-line" />
+                  <clipPath id="rec-gold-ahead"><rect x="0" y="0" width="1000" height={gold.zero} /></clipPath>
+                  <clipPath id="rec-gold-behind"><rect x="0" y={gold.zero} width="1000" height={60 - gold.zero} /></clipPath>
+                  {(["ahead", "behind"] as const).map(side => (
+                    <g key={side} className={`rec-gold-${side}`} clipPath={`url(#rec-gold-${side})`}>
+                      <path d={gold.area} className="rec-gold-area" />
+                      <path d={gold.line} className="rec-gold-line" />
+                    </g>
+                  ))}
                 </>}
+                <line x1="0" y1={gold?.zero ?? 30} x2="1000" y2={gold?.zero ?? 30} className="rec-gold-zero" />
               </svg>
               <div className="rec-played" style={{ width: pct(now) }} />
               {review?.items.filter(i => i.recId === rec.id).map(i => (
