@@ -2,7 +2,7 @@
 // The backend (recorder.rs) writes `{id}.mp4` plus `{id}.json` with the key
 // moments, the gold timeline and the offset that maps game time to video
 // time (`video_t = game_t + offset_secs`).
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -182,9 +182,44 @@ function Icon({ name, size = 16 }: { name: "play" | "pause" | "keep" | "kept" | 
 
 export const PlayIcon = () => <Icon name="play" size={12} />;
 
+/** Pictures already shown, by address. Changing page throws the previews away,
+ *  and each new one had to open a file of over a gigabyte and seek in it. */
+const stills = new Map<string, HTMLCanvasElement>();
+/** About 1 MB each; the oldest go first. */
+const STILLS_MAX = 40;
+/** Wide enough for the biggest preview on a sharp screen. */
+const STILL_WIDTH = 800;
+
+/** Keeps what a preview shows, if its picture is there. */
+function keepStill(url: string, video: HTMLVideoElement) {
+  if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || video.seeking || !video.videoWidth) return;
+  const still = document.createElement("canvas");
+  still.width = Math.min(STILL_WIDTH, video.videoWidth);
+  still.height = Math.round(still.width * video.videoHeight / video.videoWidth);
+  still.getContext("2d")?.drawImage(video, 0, 0, still.width, still.height);
+  stills.set(url, still);
+  if (stills.size > STILLS_MAX) stills.delete(stills.keys().next().value!);
+}
+
 /** A still from the recording, taken at `at` seconds of video time. */
 function Thumb({ rec, at }: { rec: Recording; at: number }) {
-  return <video className="rec-thumb-media" src={`${videoUrl(rec)}#t=${at.toFixed(1)}`} preload="metadata" muted playsInline />;
+  const url = `${videoUrl(rec)}#t=${at.toFixed(1)}`;
+  return <Still key={url} url={url} />;
+}
+
+function Still({ url }: { url: string }) {
+  const [kept] = useState(() => stills.get(url));
+  const video = useRef<HTMLVideoElement>(null);
+  const picture = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    const v = video.current;
+    if (kept) picture.current?.getContext("2d")?.drawImage(kept, 0, 0);
+    // On the way out, when the picture has surely been on screen.
+    return () => { if (v) keepStill(url, v); };
+  }, []); // eslint-disable-line
+  return kept
+    ? <canvas ref={picture} className="rec-thumb-media" width={kept.width} height={kept.height} />
+    : <video ref={video} className="rec-thumb-media" src={url} preload="metadata" muted playsInline />;
 }
 
 /** Deletes after a grace period unless undone. Deletes immediately if the
